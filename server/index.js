@@ -23,6 +23,9 @@ app.use((req, res, next) => {
   next();
 });
 const store = await openStore(dir);
+app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+});
 app.get('/healthz', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
@@ -90,3 +93,19 @@ const server = app.listen(
   process.env.RENDER ? '0.0.0.0' : '127.0.0.1',
   () => console.log('Ledgerly ready at http://127.0.0.1:' + server.address().port),
 );
+
+// Use the public route so the request reaches Render's ingress while the instance is running.
+if (process.env.RENDER && process.env.RENDER_EXTERNAL_URL) {
+  const healthUrl = new URL('/health', process.env.RENDER_EXTERNAL_URL);
+  const timer = setInterval(async () => {
+    try {
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(10_000) });
+      await response.body?.cancel();
+      if (!response.ok) console.warn('Health ping returned HTTP', response.status);
+    } catch (error) {
+      console.warn('Health ping failed:', error.message);
+    }
+  }, 60_000);
+  timer.unref();
+  server.once('close', () => clearInterval(timer));
+}
