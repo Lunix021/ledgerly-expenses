@@ -6,3 +6,58 @@
 @media(max-width:390px){.headerdate{font-size:11px}.summary .hero{padding-left:17px}.receipt-art__stage{transform:translate(-50%,-50%) scale(.69)}.tablewrap th:last-child,.tablewrap td:last-child{display:none}.pagehead .primary{font-size:12px}.cardbalance b{font-size:15px}}
 .accountpage{min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at top left,#ede7fb,transparent 55%),#f8f9fc}.accountcard{width:min(100%,445px);border:1px solid var(--border);border-radius:20px;overflow:hidden;background:white;box-shadow:0 10px 40px #32224b12}.accountart{position:relative;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(115deg,#5542b9,#9878e0);padding:12px 24px;color:white;height:136px;overflow:hidden}.accountart .brand{padding:0}.accountart .receipt-art__stage{transform:translate(-50%,-50%) scale(.75)}.accountbody{padding:28px}.accountbody h1{font-size:31px}.accountbody>p{margin:8px 0 24px;color:var(--muted);line-height:1.5}.accountbody form small{color:var(--muted)}.accountbody>.textbtn{margin-top:15px}.profile>div{min-width:0}.profile b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body{margin:0}
+
+@media (max-width: 690px) {
+  .app aside { visibility: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  .app aside.open { visibility: visible; }
+  .drawer-close { margin-left: auto; }
+  .nav, .profile { flex-shrink: 0; }
+  .primary, .secondary, .textbtn, .iconbtn, .chips button { min-height: 44px; }
+  .iconbtn { min-width: 44px; }
+  .pagehead { flex-wrap: wrap; }
+  .pagehead > div { flex: 1 1 12rem; min-width: 0; }
+  .pagehead h1, .chips button, .breakdown span { overflow-wrap: anywhere; }
+  .cardbalance { flex-wrap: wrap; }
+  .cardbalance b, .metrics b, .herotext strong { overflow-wrap: anywhere; }
+  .herotext { flex: 0 1 auto; min-width: 0; }
+  .hero .receipt-art { flex: 1 1 25%; min-width: 0; }
+  .metrics > div { flex-wrap: wrap; }
+  .metrics section { min-width: 0; }
+  .accountpage { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .accountbody { padding: 22px; }
+  input, select, textarea { font-size: 16px; max-width: 100%; }
+  .search, form label, fieldset { min-width: 0; }
+  .chips button { max-width: 100%; }
+  dialog { max-height: calc(100dvh - 24px); overscroll-behavior: contain; }
+  .breakdown input { flex-shrink: 0; }
+  .tablewrap table, .tablewrap tbody { display: block; }
+  .tablewrap thead {
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .tablewrap tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "transaction amount" "people date";
+    padding: 10px 12px; gap: 4px 10px; align-items: center;
+  }
+  .tablewrap tr + tr { border-top: 1px solid var(--border); }
+  .tablewrap td { display: block; padding: 0; border: 0; min-width: 0; }
+  .tablewrap td:first-child { grid-area: transaction; padding: 0; }
+  .tablewrap td:nth-child(2) { grid-area: people; display: block; padding-left: 38px; overflow-wrap: anywhere; }
+  .tablewrap td:nth-child(3) { grid-area: date; text-align: right; }
+  .tablewrap td:nth-child(4) { grid-area: amount; }
+  .tablewrap td:last-child { display: none; }
+  .tx > div { min-width: 0; }
+  .txname { font-size: 14px; overflow-wrap: anywhere; }
+  .toolbar .search { max-width: 100%; }
+}
+
+@media (max-width: 480px) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .toolbar .search { width: 100%; }
+  .toolbar .search input { flex: 1; }
+  .accountart { height: 108px; }
+  .modal { padding: 16px; }
+  .actions > button { flex: 1; }
+}

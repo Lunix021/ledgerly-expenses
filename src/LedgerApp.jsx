@@ -18,6 +18,7 @@ import {
   ReceiptText,
   SlidersHorizontal,
   Menu,
+  X,
   Search,
   Copy,
   Check,
@@ -242,12 +243,15 @@ export default function LedgerApp({ account, logout, expired }) {
       {menu && (
         <button className="scrim" aria-label="Close navigation" onClick={() => setMenu(false)} />
       )}
-      <aside className={menu ? 'open' : ''}>
+      <aside id="ledger-navigation" className={menu ? 'open' : ''}>
         <div className="brand">
           <span>
             <Layers size={24} strokeWidth={2.4} />
           </span>
           Ledgerly
+          <button className="mobile iconbtn drawer-close" aria-label="Close menu" onClick={() => setMenu(false)}>
+            <X size={20} />
+          </button>
         </div>
         <div className="navlabel">Workspace</div>
         {[
@@ -291,6 +295,8 @@ export default function LedgerApp({ account, logout, expired }) {
             <button
               className="mobile iconbtn"
               aria-label="Open navigation"
+              aria-expanded={menu}
+              aria-controls="ledger-navigation"
               onClick={() => setMenu(true)}
             >
               <Menu />
