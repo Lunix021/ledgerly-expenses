@@ -27,7 +27,7 @@ Use this directory as the project/repository root for both services, with `rende
 
 1. Reserve the Vercel project's production domain. Set its project framework to Vite.
 2. Deploy the Render Blueprint. Set `MONGODB_URI` and `APP_ORIGIN`. The origin must exactly match the HTTPS Vercel production domain, without a trailing slash. The Blueprint uses a free instance.
-3. Set `RENDER_API_ORIGIN` in the Vercel project to the HTTPS Render service origin without a trailing slash. Deploy Vercel. Its rewrite sends same-origin API requests to Express, keeping the session cookie first-party.
+3. Set the API rewrite destination in `vercel.json` to your Render service URL followed by `/api/:path*`. Deploy Vercel. Its rewrite sends same-origin API requests to Express, keeping the session cookie first-party.
 4. Visit the Render service's `/healthz`. It returns 200 when the database responds and 503 when the database check fails. Sign up and sign out on the Vercel production domain to verify cross-provider routing and cookies.
 
 Render's built-in health checks detect unhealthy running instances. Free web services can sleep after 15 minutes without incoming traffic. To remove idle spin-down, choose an always-on paid web instance in your Render account.
@@ -40,4 +40,5 @@ Render's built-in health checks detect unhealthy running instances. Free web ser
 4. Choose **Record payment** when a friend pays. Their balance and statement update together.
 
 Amounts are stored in integer paise. MongoDB updates use a version check to preserve concurrent changes. Run `node --test tests/ledger.test.js` to check the local API and persistence in an isolated temporary directory.
+
 
