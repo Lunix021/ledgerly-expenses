@@ -16,7 +16,10 @@ test('ledger saves a bill, rejects overpayment and retains partial repayment aft
  let cookie='';
  let account='';
  async function start(){
-   child=spawn(process.execPath,['server/index.js'],{env:{...process.env,MONGODB_URI:'',LEDGER_DATA_DIR:dir,PORT:'0'},stdio:['ignore','pipe','inherit']});
+   child=spawn(process.execPath,['server/index.js'],{env:{
+     ...process.env, NODE_ENV:'test', RENDER:'', APP_ORIGIN:'', MONGODB_URI:'',
+     DOTENV_CONFIG_PATH:path.join(dir,'.env'), LEDGER_DATA_DIR:dir, PORT:'0'
+   },stdio:['ignore','pipe','inherit']});
    const [data]=await once(child.stdout,'data');
    url=String(data).trim().split(' ').pop();
  }
