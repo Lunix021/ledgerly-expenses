@@ -5,6 +5,7 @@ import {
   Users,
   ArrowLeftRight,
   CirclePlus,
+  CircleMinus,
   HandCoins,
   CalendarDays,
   ChevronRight,
@@ -46,8 +47,16 @@ const symbols = {
   Entertainment: Film,
   Shopping: ShoppingBag,
   Payment: HandCoins,
+  Deduction: CircleMinus,
   Loan: Landmark,
   Other: ReceiptText,
+};
+const entryType = (e) =>
+  e.kind === 'Payment' && e.category === 'Deduction' ? 'Deduction' : e.kind;
+const detailLabels = {
+  Expense: { amount: 'Full bill total', people: 'Share breakdown' },
+  Payment: { amount: 'Amount received', people: 'Received from' },
+  Deduction: { amount: 'Amount deducted', people: 'Deducted from' },
 };
 const sortEntries = (ledger) => [...ledger.entries].sort((a, b) => b.date.localeCompare(a.date));
 function Avatar({ f }) {
@@ -56,7 +65,7 @@ function Avatar({ f }) {
 function IconBox({ category }) {
   const Icon = symbols[category] || ReceiptText;
   return (
-    <span className={'iconbox c' + (category === 'Payment' ? 6 : categories.indexOf(category))}>
+    <span className={'iconbox c' + (['Payment', 'Deduction'].includes(category) ? 6 : categories.indexOf(category))}>
       <Icon size={19} />
     </span>
   );
@@ -111,7 +120,7 @@ export default function LedgerApp({ account, logout, expired }) {
     if (t === 'Expense' && !ledger?.friends.length) {
       notify('Add a friend to start your first expense.');
       setModal('friend');
-    } else if (t === 'Payment' && !ledger?.friends.some((f) => balance(ledger, f.id) > 0)) {
+    } else if ((t === 'Payment' || t === 'Deduction') && !ledger?.friends.some((f) => balance(ledger, f.id) > 0)) {
       notify('There are no outstanding balances to repay.');
     } else setModal(t);
   }
@@ -129,7 +138,7 @@ export default function LedgerApp({ account, logout, expired }) {
   const shown = entries.filter(
     (e) =>
       (!friend || e.shares[friend.id]) &&
-      (filter === 'All types' || e.kind === filter) &&
+      (filter === 'All types' || entryType(e) === filter) &&
       [e.title, ...names(e), e.category].join(' ').toLowerCase().includes(search.toLowerCase()),
   );
   function card(f) {
@@ -223,7 +232,7 @@ export default function LedgerApp({ account, logout, expired }) {
             ' | ' +
             e.title +
             ' | ' +
-            (e.kind === 'Payment' ? 'Payment −' : 'Share +') +
+            (e.kind === 'Payment' ? entryType(e) + ' −' : 'Share +') +
             money(e.shares[friend.id]) +
             ' | Total ' +
             money(e.total) +
@@ -276,6 +285,10 @@ export default function LedgerApp({ account, logout, expired }) {
         <button className="nav" disabled={!ledger} onClick={() => open('Payment')}>
           <HandCoins />
           Record payment
+        </button>
+        <button className="nav" disabled={!ledger} onClick={() => open('Deduction')}>
+          <CircleMinus />
+          Deduct amount
         </button>
         <div className="profile">
           <span className="profileicon">
@@ -373,7 +386,7 @@ export default function LedgerApp({ account, logout, expired }) {
                           <ArrowDownLeft />
                         </span>
                         <section>
-                          <small>Total repaid</small>
+                          <small>Total settled</small>
                           <b>{money(paid)}</b>
                         </section>
                       </div>
@@ -452,9 +465,15 @@ export default function LedgerApp({ account, logout, expired }) {
                       Copy statement
                     </button>
                     {balance(ledger, friend.id) > 0 && (
-                      <button className="secondary" onClick={() => open('Payment')}>
-                        Record payment
-                      </button>
+                      <>
+                        <button className="secondary" onClick={() => open('Payment')}>
+                          Record payment
+                        </button>
+                        <button className="secondary" onClick={() => open('Deduction')}>
+                          <CircleMinus size={16} />
+                          Deduct amount
+                        </button>
+                      </>
                     )}
                   </div>
                 </>
@@ -485,7 +504,7 @@ export default function LedgerApp({ account, logout, expired }) {
                         value={filter}
                         onChange={(e) => setFilter(e.target.value)}
                       >
-                        {['All types', 'Expense', 'Payment'].map((k) => (
+                        {['All types', 'Expense', 'Payment', 'Deduction'].map((k) => (
                           <option key={k}>{k}</option>
                         ))}
                       </select>
@@ -509,7 +528,7 @@ export default function LedgerApp({ account, logout, expired }) {
       )}
       {entry && (
         <Dialog
-          title={entry.kind === 'Payment' ? 'Payment details' : 'Expense details'}
+          title={entryType(entry) + ' details'}
           close={() => setEntry(null)}
         >
           <div className="detailtitle">
@@ -523,10 +542,10 @@ export default function LedgerApp({ account, logout, expired }) {
             </div>
           </div>
           <div className="billtotal">
-            <span>{entry.kind === 'Payment' ? 'Amount received' : 'Full bill total'}</span>
+            <span>{detailLabels[entryType(entry)].amount}</span>
             <b>{money(entry.total)}</b>
           </div>
-          <h4>{entry.kind === 'Payment' ? 'Received from' : 'Share breakdown'}</h4>
+          <h4>{detailLabels[entryType(entry)].people}</h4>
           <div className="breakdown">
             {Object.entries(entry.shares).map(([k, n]) => (
               <div key={k}>

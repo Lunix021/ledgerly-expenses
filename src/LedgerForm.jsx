@@ -15,6 +15,12 @@ const formLabels = {
     example: 'e.g. Dinner at Social',
     submit: 'Save expense',
   },
+  Deduction: {
+    title: 'Deduct amount',
+    field: 'What did they cover for you?',
+    example: 'e.g. Samosa',
+    submit: 'Deduct amount',
+  },
   Payment: {
     title: 'Record a payment',
     field: 'Payment description',
@@ -26,13 +32,14 @@ const today = () => new Date().toLocaleDateString('en-CA');
 export default function LedgerForm({ type, state, save, close, initialId }) {
   const labels = formLabels[type];
   const isFriend = type === 'friend',
-    pay = type === 'Payment';
+    deduct = type === 'Deduction',
+    credit = deduct || type === 'Payment';
   const [name, setName] = useState('');
   const [date, setDate] = useState(today);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState(categories[0]);
-  const [ids, setIds] = useState(initialId ? [initialId] : []);
-  const [include, setInclude] = useState(!pay);
+  const [ids, setIds] = useState(initialId && (!credit || balance(state, initialId) > 0) ? [initialId] : []);
+  const [include, setInclude] = useState(!credit);
   const [mode, setMode] = useState('Equal');
   const [custom, setCustom] = useState({});
   const [note, setNote] = useState('');
@@ -40,9 +47,10 @@ export default function LedgerForm({ type, state, save, close, initialId }) {
   const [busy, setBusy] = useState(false);
   const [id] = useState(() => crypto.randomUUID());
   const total = Math.round(Number(amount) * 100),
-    people = [...(include && !pay ? ['me'] : []), ...ids];
+    people = [...(include && !credit ? ['me'] : []), ...ids];
+  const outstanding = credit && ids[0] ? balance(state, ids[0]) : null;
   const shares =
-    mode === 'Equal' || pay
+    mode === 'Equal' || credit
       ? split(total, people)
       : Object.fromEntries(people.map((k) => [k, Math.round(Number(custom[k] || 0) * 100)]));
   const person = (k) => (k === 'me' ? 'You' : state.friends.find((f) => f.id === k)?.name);
@@ -59,11 +67,11 @@ export default function LedgerForm({ type, state, save, close, initialId }) {
       else
         await save('entries', {
           id,
-          title: name.trim() || (pay ? 'Repayment' : ''),
-          category: pay ? 'Payment' : category,
+          title: name.trim() || (type === 'Payment' ? 'Repayment' : ''),
+          category: credit ? type : category,
           date,
           total,
-          kind: type,
+          kind: credit ? 'Payment' : type,
           shares,
           note,
         });
@@ -86,7 +94,7 @@ export default function LedgerForm({ type, state, save, close, initialId }) {
           {labels.field}
           <input
             autoFocus
-            required={!pay}
+            required={type !== 'Payment'}
             maxLength={isFriend ? 60 : 100}
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -97,11 +105,11 @@ export default function LedgerForm({ type, state, save, close, initialId }) {
           <>
             <div className="pair">
               <label>
-                {pay ? 'Payment' : 'Bill total'} (₹)
+                {deduct ? 'Amount to deduct' : credit ? 'Payment' : 'Bill total'} (₹)
                 <input
                   type="number"
                   min=".01"
-                  max="999999999.99"
+                  max={outstanding === null ? 999999999.99 : outstanding / 100}
                   step=".01"
                   required
                   value={amount}
@@ -119,9 +127,9 @@ export default function LedgerForm({ type, state, save, close, initialId }) {
                 />
               </label>
             </div>
-            {pay ? (
+            {credit ? (
               <label>
-                Received from
+                {deduct ? 'Deduct from' : 'Received from'}
                 <select required value={ids[0] || ''} onChange={(e) => setIds([e.target.value])}>
                   <option value="">Select a friend</option>
                   {state.friends
@@ -201,6 +209,16 @@ export default function LedgerForm({ type, state, save, close, initialId }) {
                   </div>
                 )}
               </>
+            )}
+            {credit && outstanding !== null && (
+              <div className="breakdown" aria-live="polite">
+                <div><span>Currently owed</span><b>{money(outstanding)}</b></div>
+                {total > outstanding ? (
+                  <p className="error">Enter an amount up to {money(outstanding)}.</p>
+                ) : total > 0 && (
+                  <div><span>Remaining balance</span><b>{money(outstanding - total)}</b></div>
+                )}
+              </div>
             )}
             <label>
               Notes (optional)

@@ -9,7 +9,7 @@ import {split,balance} from '../shared/ledger.js';
 
 test('equal split conserves paise',()=>assert.deepEqual(split(10000,['me','a','b']),{me:3334,a:3333,b:3333}));
 
-test('ledger saves a bill, rejects overpayment and retains partial repayment after restart',async()=>{
+test('ledger limits deductions and payments and preserves both after restart',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'ledgerly-test-'));
  let child;
  let url;
@@ -45,11 +45,17 @@ test('ledger saves a bill, rejects overpayment and retains partial repayment aft
    assert.equal((await post('entries',bill)).status,201);
    const payment={...bill,id:'testpayment',kind:'Payment',category:'Payment',total:5001,shares:{[id]:5001}};
    assert.equal((await post('entries',payment)).status,400);
+   const deduction={...payment,id:'samosa',category:'Deduction',title:'Samosa',total:2000,shares:{[id]:2000}};
+   const updated=await (await post('entries',deduction)).json();
+   assert.equal(balance(updated,id),3000);
+   assert.equal(updated.entries.find(e=>e.id===bill.id).shares[id],5000);
+   assert.equal((await post('entries',{...deduction,id:'tooMuch',total:3001,shares:{[id]:3001}})).status,400);
    payment.total=1750;payment.shares[id]=1750;
    assert.equal((await post('entries',payment)).status,201);
    await stop();await start();
    const state=await (await fetch(url+'/api/ledger',{headers:{cookie}})).json();
-   assert.equal(balance(state,id),3250);
+   assert.equal(balance(state,id),1250);
+   assert.equal(state.entries.find(e=>e.id==='samosa').category,'Deduction');
    const other=await post('auth/signup',{...credentials,email:'second@example.test'});
    const secondCookie=other.headers.get('set-cookie').split(';')[0];
    const secondAccount=(await other.json()).id;
@@ -64,7 +70,7 @@ test('ledger saves a bill, rejects overpayment and retains partial repayment aft
    const login=await post('auth/login',credentials);
    assert.equal(login.status,200);
    cookie=login.headers.get('set-cookie').split(';')[0];
-   assert.equal(balance(await (await fetch(url+'/api/ledger',{headers:{cookie}})).json(),id),3250);
+   assert.equal(balance(await (await fetch(url+'/api/ledger',{headers:{cookie}})).json(),id),1250);
    for(let attempt=0;attempt<12;attempt++){
      await post('auth/login',{...credentials,password:'incorrect password'});
    }
