@@ -2,11 +2,11 @@ import InstallApp from './InstallApp';
 import { stopRecovery, withPushLock } from './push';
 import React, { useEffect, useState } from 'react';
 import { Layers, LockKeyhole } from 'lucide-react';
-import { api } from './api';
+import { api, installedApp } from './api';
 import LedgerApp from './LedgerApp';
 import ReceiptArt from './ReceiptArt';
 
-const signalKey = 'ledgerly-session-change';
+const signalKey = installedApp ? 'ledgerly-app-session-change' : 'ledgerly-session-change';
 export function Accounts() {
   const [account, setAccount] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -21,7 +21,9 @@ export function Accounts() {
     async function sync() {
       const run = ++generation;
       try {
-        const user = await api('auth/session', { allowSignedOut: true });
+        const user = installedApp
+          ? await withPushLock(() => api('auth/installed', { body: {}, allowSignedOut: true }))
+          : await api('auth/session', { allowSignedOut: true });
         if (active && run === generation) {
           setAccount(user);
           setError('');
@@ -75,8 +77,8 @@ export function Accounts() {
   async function logout() {
     try {
       await withPushLock(async () => {
-        await api('auth/logout', { body: {}, accountId: account.id, allowSignedOut: true });
-        await stopRecovery();
+        const result = await api('auth/logout', { body: {}, accountId: account.id, allowSignedOut: true });
+        if (!result?.keepRecovery) await stopRecovery();
       });
       update(null);
       setSignup(false);

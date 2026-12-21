@@ -32,7 +32,7 @@ export function configureNotifications(app, store) {
     res.sendStatus(204);
   });
   app.get('/api/notifications/key', async (req, res) => {
-    const device = await store.pushDevice(req.sessionToken);
+    const device = await store.pushDevice(req.pushSession);
     res.json({ publicKey: (await keys()).publicKey, enabled: Boolean(device),
       endpointId: device?._id, stale: Boolean(device?.stale) });
   });
@@ -41,24 +41,24 @@ export function configureNotifications(app, store) {
     if (!allowedEndpoint(endpoint) || typeof client?.auth !== 'string' || typeof client?.p256dh !== 'string'
       || !/^[\w-]{22}$/.test(client.auth) || !/^[\w-]{87}$/.test(client.p256dh))
       return res.status(400).json({ error: 'Push is unavailable for this browser.' });
-    const current = await store.pushDevice(req.sessionToken);
+    const current = await store.pushDevice(req.pushSession);
     if (req.body.replaces !== undefined && current?._id !== req.body.replaces)
       return res.status(409).json({ error: 'Notification settings changed. Reopen the inbox.' });
     const id = createHash('sha256').update(endpoint).digest('hex');
     await store.subscribe({
       _id: id,
       endpoint, keys: { auth: client.auth, p256dh: client.p256dh },
-      account: req.owner, session: req.sessionToken
+      account: req.owner, session: req.pushSession
     });
-    await store.removeOtherDevices(req.sessionToken, id);
+    await store.removeOtherDevices(req.pushSession, id);
     res.sendStatus(204);
   });
   app.post('/api/notifications/disable', async (req, res) => {
-    await store.unsubscribe(req.sessionToken);
+    await store.unsubscribe(req.pushSession);
     res.sendStatus(204);
   });
   app.post('/api/notifications/test', async (req, res) => {
-    const { owner, sessionToken } = req;
+    const { owner, pushSession: sessionToken } = req;
     const device = await store.pushDevice(sessionToken);
     if (!device || device.stale)
       return res.status(409).json({ error: 'Enable alerts on this device first.' });

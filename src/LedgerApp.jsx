@@ -36,7 +36,7 @@ import ReceiptArt from './ReceiptArt';
 import Dialog from './Dialog';
 import LedgerForm from './LedgerForm';
 import { money, formatDate, categories } from './presentation';
-import { api } from './api';
+import { api, installedApp } from './api';
 import { balance } from '../shared/ledger';
 
 const initials = (name) =>
@@ -325,7 +325,7 @@ export default function LedgerApp({ account, logout, expired }) {
           <div>
             <b title={account.email}>{account.email}</b>
             <button className="textbtn" onClick={logout}>
-              Sign out
+              {installedApp ? 'Sign out of app' : 'Sign out'}
             </button>
           </div>
         </div>

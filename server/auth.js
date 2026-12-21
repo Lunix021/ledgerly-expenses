@@ -12,9 +12,17 @@ const failure = (status, message) => Object.assign(new Error(message), { status,
 const key = (password, salt) => derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
 const dummySalt = randomBytes(16).toString('hex');
 const dummyHash = Buffer.alloc(64);
-function cookieValue(req) {
-  const value = (req.get('cookie') || '').split(';').map(c => c.trim()).find(c => c.startsWith(cookie+'='))?.slice(cookie.length+1);
-  return /^[a-f0-9]{64}$/.test(value || '') ? value : null;
+const appCookie = cookie + '-app';
+const installed = req => req.get('x-ledgerly-client') === 'installed';
+const cookieName = req => installed(req) ? appCookie : cookie;
+const sessionDigest = (raw, name) => digest(name === appCookie ? 'app:' + raw : raw);
+function cookieValue(req, name = cookieName(req)) {
+  const value = (req.get('cookie') || '').split(';').map(c => c.trim()).find(c => c.startsWith(name+'='))?.slice(name.length+1);
+  return value;
+}
+function sessionToken(req, name = cookieName(req)) {
+  const value = cookieValue(req, name);
+  return /^[a-f0-9]{64}$/.test(value || '') ? sessionDigest(value, name) : null;
 }
 export function configureAuth(app, store) {
   const frontend = process.env.APP_ORIGIN;
@@ -27,6 +35,25 @@ export function configureAuth(app, store) {
       if (!(local || (frontend && origin === frontend)) || req.get('x-ledgerly-request') !== '1' || !req.is('application/json')) return res.status(403).json({error:'Request origin or format rejected.'});
     }
     next();
+  });
+  // Only a foreground launch can initialize an independent installed session.
+  // An explicit app logout leaves a marker to prevent automatic sign-in on relaunch.
+  app.post('/api/auth/installed', async (req, res) => {
+    if (!installed(req)) return res.sendStatus(400);
+    const existing = sessionToken(req);
+    const user = existing && await store.session(existing);
+    if (user) return res.cookie(appCookie, cookieValue(req), { ...options, maxAge: cookieLifetime })
+      .json({ id: user._id, email: user.email });
+    if (cookieValue(req, appCookie)) return res.sendStatus(401);
+    const browser = sessionToken(req, cookie);
+    const source = browser && await store.session(browser);
+    if (!source) return res.sendStatus(401);
+    const raw = randomBytes(32).toString('hex');
+    const token = sessionDigest(raw, appCookie);
+    await store.login(source._id, token);
+    await store.transferPush(source._id, browser, token);
+    res.cookie(appCookie, raw, { ...options, maxAge: cookieLifetime })
+      .json({ id: source._id, email: source.email });
   });
   let hashing = 0;
   for (const action of ['signup','login']) {
@@ -49,7 +76,7 @@ export function configureAuth(app, store) {
       hashing++;
       try {
         const raw = randomBytes(32).toString('hex');
-        const token = digest(raw);
+        const token = sessionDigest(raw, cookieName(req));
         let id;
         if (action==='signup') {
           const salt = randomBytes(16).toString('hex');
@@ -64,27 +91,37 @@ export function configureAuth(app, store) {
           id = user._id;
           await store.login(id,token);
         }
-        res.cookie(cookie,raw,{...options,maxAge:cookieLifetime}).status(action==='signup'?201:200).json({id,email});
+        const browser = installed(req) && sessionToken(req, cookie);
+        if (browser) await store.transferPush(id, browser, token);
+        res.cookie(cookieName(req),raw,{...options,maxAge:cookieLifetime}).status(action==='signup'?201:200).json({id,email});
       } finally { hashing--; }
     });
   }
   app.use('/api', async (req,res,next)=>{
-    const raw = cookieValue(req);
-    const token = raw && digest(raw);
+    const token = sessionToken(req);
     const user = token && await store.session(token);
     if (!user) return res.status(401).json({error:'Please sign in.'});
     if ((req.method!=='GET' || req.get('x-ledgerly-account')) && req.get('x-ledgerly-account') !== user._id) return res.status(409).json({error:'Your account changed. Reload this page.'});
     req.owner = user._id;
     req.account = {id:user._id,email:user.email};
     req.sessionToken = token;
+    // Both views share a single push endpoint. Prefer the app for the same account.
+    req.pushSession = token;
+    const appToken = !installed(req) && sessionToken(req, appCookie);
+    if (appToken && req.path.startsWith('/notifications/') &&
+        (await store.session(appToken))?._id === user._id) req.pushSession = appToken;
     next();
   });
   app.get('/api/auth/session', (req, res) => {
-    res.cookie(cookie, cookieValue(req), { ...options, maxAge: cookieLifetime }).json(req.account);
+    res.cookie(cookieName(req), cookieValue(req), { ...options, maxAge: cookieLifetime }).json(req.account);
   });
   app.post('/api/auth/logout',async(req,res)=>{
     await store.logout(req.sessionToken);
     await store.unsubscribe(req.sessionToken);
-    res.clearCookie(cookie,options).sendStatus(204);
+    if (installed(req)) res.cookie(appCookie, 'signed-out', { ...options, maxAge: cookieLifetime });
+    else res.clearCookie(cookie, options);
+    const other = sessionToken(req, installed(req) ? cookie : appCookie);
+    if (other && await store.pushDevice(other)) return res.json({ keepRecovery: true });
+    res.sendStatus(204);
   });
 }

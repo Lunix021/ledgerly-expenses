@@ -137,6 +137,7 @@ test('ledger limits deductions and payments and preserves both after restart',as
    stored.close();
    assert.equal((await fetch(url+'/api/ledger',{headers:{cookie}})).status,401);
    assert.equal((await fetch(url+'/api/ledger',{headers:{cookie:ownerCookie}})).status,200);
+   await testInstalledSession(url,ownerCookie,ownerId,device);
    for(let attempt=0;attempt<12;attempt++){
      await post('auth/login',{...credentials,password:'incorrect password'});
    }
@@ -229,4 +230,35 @@ async function testGroups(url,ownerCookie,ownerId,secondCookie,secondId) {
   assert.equal((await b('/record',{...payment,total:1500,id:'final'})).status,200);
   assert.equal((await a('/respond',{...confirm,id:'final'})).status,200);
   assert.equal(balances(await read(),secondId)[ownerId],0);
+}
+
+async function testInstalledSession(url,browserCookie,account,device) {
+  const call = (path, cookie, app, body) => fetch(url+'/api/'+path,{
+    method:body?'POST':'GET',
+    headers:{cookie,origin:url,'content-type':'application/json','x-ledgerly-request':'1',
+      'x-ledgerly-account':account,...(app?{'x-ledgerly-client':'installed'}:{})},
+    body:JSON.stringify(body)
+  });
+  assert.equal((await call('notifications/device',browserCookie,false,device)).status,204);
+  assert.equal((await call('auth/installed',browserCookie,false,{})).status,400);
+  assert.equal((await call('auth/session',browserCookie,true)).status,401);
+  const launch=await call('auth/installed',browserCookie,true,{});
+  assert.equal((await launch.json()).id,account);
+  const appCookie=launch.headers.get('set-cookie').split(';')[0];
+  assert.match(appCookie,/^ledgerly-app=/);
+  const both=browserCookie+'; '+appCookie;
+  const relaunch=await call('auth/installed',both,true,{});
+  assert.equal(relaunch.headers.get('set-cookie').split(';')[0],appCookie);
+  const appKey=await (await call('notifications/key',both,true)).json();
+  assert.ok(appKey.enabled);
+  assert.equal((await (await call('notifications/key',both,false)).json()).endpointId,appKey.endpointId);
+  const signedOut=await call('auth/logout',both,false,{});
+  assert.equal((await signedOut.json()).keepRecovery,true);
+  assert.equal((await call('ledger',both,false)).status,401);
+  assert.equal((await call('ledger',appCookie,true)).status,200);
+  assert.equal((await (await call('notifications/key',appCookie,true)).json()).endpointId,appKey.endpointId);
+  const logout=await call('auth/logout',appCookie,true,{});
+  assert.equal(logout.status,204);
+  assert.equal((await call('auth/session',appCookie,true)).status,401);
+  assert.equal((await call('auth/installed',logout.headers.get('set-cookie').split(';')[0],true,{})).status,401);
 }

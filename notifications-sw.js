@@ -4,12 +4,17 @@ import { reconcilePush, recoveryTag, scheduleRecovery, withPushLock } from './sr
 async function recover(replacement) {
   const registration = self.registration;
   if (self.Notification?.permission !== 'granted') return;
-  const account = await api('auth/session', { allowSignedOut: true });
-  if (!account) return scheduleRecovery(registration, false);
-  const request = (path, body) => api('notifications' + path, { accountId: account.id, body });
-  const device = await request('/key');
-  if (!device.enabled || !device.endpointId) return scheduleRecovery(registration, false);
-  await reconcilePush(registration.pushManager, device, request, replacement);
+  // Background work may reuse a live session but never creates an installed session.
+  for (const installed of [true, false]) {
+    const account = await api('auth/session', { installed, allowSignedOut: true });
+    if (!account) continue;
+    const request = (path, body) => api('notifications' + path, { installed, accountId: account.id, body });
+    const device = await request('/key');
+    if (!device.enabled || !device.endpointId) continue;
+    await reconcilePush(registration.pushManager, device, request, replacement);
+    return;
+  }
+  await scheduleRecovery(registration, false);
 }
 
 self.addEventListener('pushsubscriptionchange', event => {

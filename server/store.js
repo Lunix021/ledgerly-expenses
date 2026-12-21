@@ -25,6 +25,8 @@ export async function openStore(dir) {
     return {
       pushKeys: keys => signing.findOneAndUpdate({ _id: 'vapid' }, { $setOnInsert: keys },
         { upsert: true, returnDocument: 'after' }).lean(),
+      transferPush: (account, from, to) =>
+        devices.updateMany({ account, session: from }, { $set: { session: to } }),
       pushDevice: session => devices.findOne({ session }).select('_id stale').lean(),
       invalidate: d => devices.updateOne({ _id: d._id, session: d.session }, { $set: { stale: true } }),
       subscribe: doc => devices.replaceOne({ _id: doc._id }, doc, { upsert: true }),
@@ -107,6 +109,9 @@ export async function openStore(dir) {
       db.prepare('INSERT OR IGNORE INTO push_keys VALUES(1,?)').run(JSON.stringify(keys));
       return JSON.parse(db.prepare('SELECT data FROM push_keys WHERE id=1').get().data);
     },
+    transferPush: (account, from, to) => db.prepare(
+      "UPDATE push_devices SET session=?,data=json_set(data,'$.session',?) WHERE session=? AND json_extract(data,'$.account')=?"
+    ).run(to,to,from,account),
     pushDevice: session => JSON.parse(db.prepare('SELECT data FROM push_devices WHERE session=?').get(session)?.data || 'null'),
     invalidate: d => db.prepare('UPDATE push_devices SET data=? WHERE id=? AND session=?').run(JSON.stringify({...d,stale:true}),d._id,d.session),
     subscribe: d => db.prepare('INSERT OR REPLACE INTO push_devices VALUES(?,?,?)').run(d._id,d.session,JSON.stringify(d)),
