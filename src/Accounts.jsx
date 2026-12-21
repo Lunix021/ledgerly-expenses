@@ -1,3 +1,4 @@
+import { stopRecovery, withPushLock } from './push';
 import React, { useEffect, useState } from 'react';
 import { Layers, LockKeyhole } from 'lucide-react';
 import { api } from './api';
@@ -72,7 +73,10 @@ export function Accounts() {
   }
   async function logout() {
     try {
-      await api('auth/logout', { body: {}, accountId: account.id, allowSignedOut: true });
+      await withPushLock(async () => {
+        await api('auth/logout', { body: {}, accountId: account.id, allowSignedOut: true });
+        await stopRecovery();
+      });
       update(null);
       setSignup(false);
     } catch {

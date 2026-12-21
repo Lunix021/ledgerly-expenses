@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, HandCoins, ReceiptText } from 'lucide-react';
-import { ensurePush } from './push';
+import { ensurePush, stopRecovery, withPushLock } from './push';
 import { api } from './api';
 import { money } from './presentation';
 import Dialog from './Dialog';
@@ -34,7 +34,7 @@ export default function Notifications({ accountId, expired, onGroup }) {
       const current = await request('/key');
       if (current.enabled && Notification.permission === 'granted') {
         const repair = () => ensurePush(current, request);
-        setDevice(await (navigator.locks ? navigator.locks.request('ledgerly-push', repair) : repair()));
+        setDevice(await withPushLock(repair));
       } else {
         setDevice({ ...current, enabled: false });
       }
@@ -109,14 +109,17 @@ export default function Notifications({ accountId, expired, onGroup }) {
     setError('');
     try {
       if (device.enabled) {
-        await request('/disable', {});
+        await withPushLock(async () => {
+          await request('/disable', {});
+          await stopRecovery();
+        });
         setDevice({ publicKey: device.publicKey, enabled: false });
       } else {
         if (await Notification.requestPermission() !== 'granted') {
           setError('Allow notifications in your browser settings to get device alerts.');
           return;
         }
-        setDevice(await ensurePush(device, request));
+        setDevice(await withPushLock(() => ensurePush(device, request)));
       }
     } catch {
       setError('Could not update browser alerts. Your in-app inbox still works.');
