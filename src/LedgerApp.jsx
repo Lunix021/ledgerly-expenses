@@ -1,3 +1,4 @@
+import InstallApp from './InstallApp';
 import Notifications from './Notifications';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -356,6 +357,7 @@ export default function LedgerApp({ account, logout, expired }) {
               year: 'numeric',
             })}
           </span>
+          <InstallApp/>
           <Notifications accountId={account.id} expired={expired} onGroup={id => {
             nav('Groups');
             setGroupTarget({ id, key: crypto.randomUUID() });

@@ -1,0 +1,35 @@
+.install-app {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid #dfd7fc;
+  border-radius: 10px;
+  background: #f5f2ff;
+  color: #563cbc;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+.install-app:hover { background: #eae4ff; }
+.accountbody .install-app { display: flex; width: 100%; margin-top: 18px; min-height: 44px; }
+.install-guide { display: flex; align-items: center; gap: 14px; font-size: 20px; }
+.install-guide img { border-radius: 13px; }
+.install-steps { line-height: 1.55; font-size: 15px; }
+.install-steps ol { padding-left: 22px; }
+.install-steps li { margin: 12px 0; padding-left: 4px; }
+.install-steps li::marker { color: #634ad0; font-weight: 650; }
+@media (max-width: 700px) {
+  header .headerdate { display: none; }
+  .install-app { min-height: 44px; font-size: 13px; padding-inline: 10px; }
+}
+@media (max-width: 480px) {
+  header > div:first-child > span, header > div:first-child > svg { display: none; }
+  header > div { flex-shrink: 0; }
+}
+@media (max-width: 350px) {
+  header .install-app svg { display: none; }
+  header .install-app { padding-inline: 6px; }
+}

@@ -1,3 +1,4 @@
+import InstallApp from './InstallApp';
 import { stopRecovery, withPushLock } from './push';
 import React, { useEffect, useState } from 'react';
 import { Layers, LockKeyhole } from 'lucide-react';
@@ -160,6 +161,7 @@ export function Accounts() {
           >
             {signup ? 'Already registered? Sign in' : 'New here? Create an account'}
           </button>
+          <InstallApp/>
         </div>
       </section>
     </main>
