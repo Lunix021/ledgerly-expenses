@@ -1,0 +1,19 @@
+.app aside { overflow-y: auto; }
+.app aside .nav { flex-shrink: 0; }
+.sharing { margin-top: 20px; overflow-wrap: anywhere; }
+.sharing h2 { font-size: 18px; margin: 30px 0 12px; }
+.sharecard { background: white; padding: 20px; margin: 12px 0; border: 1px solid var(--border); border-radius: 14px; font-size: 14px; }
+.sharecard h3 { margin: 0; font-size: 17px; }
+.shareline { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.shareline > div { flex: 1; min-width: 100px; }
+.shareline input { flex: 1 1 215px; width: 100%; }
+.shareline strong { margin-left: auto; font-size: 22px; color: var(--purple); }
+.sharecard small { display: block; color: var(--muted); margin-top: 6px; }
+.portion { padding: 14px 0; border-top: 1px solid var(--border); }
+.sharecard .shareline:first-child { margin-bottom: 14px; }
+.review { color: #563ec4; background: #f4f1ff; padding: 8px 12px; border-radius: 8px; }
+@media(max-width: 550px) {
+  .sharecard { padding: 14px; }
+  .shareline > button { flex: 1 1 auto; }
+  .shareline input { flex-basis: 100%; font-size: 16px; }
+}

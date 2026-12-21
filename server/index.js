@@ -1,3 +1,4 @@
+import { configureSharing } from './sharing.js';
 import 'dotenv/config';
 import express from 'express';
 import { openStore } from './store.js';
@@ -37,6 +38,7 @@ app.get('/healthz', async (req, res) => {
 });
 app.use('/api', express.json({ limit: '64kb' }));
 configureAuth(app, store);
+configureSharing(app, store);
 function saveChange(change) {
   return async (req, res) => {
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -47,7 +49,12 @@ function saveChange(change) {
     res.status(409).json({ error: 'Ledger changed. Try again.' });
   };
 }
-app.get('/api/ledger', async (req, res) => res.json((await store.ledger(req.owner)).state));
+app.get('/api/ledger', async (req, res) => {
+  const since = Number(req.query.since);
+  if (Number.isSafeInteger(since) && await store.current(req.owner, since)) return res.sendStatus(204);
+  const { state, version } = await store.ledger(req.owner);
+  res.json(req.query.since === undefined ? state : { state, version });
+});
 app.post('/api/friends', saveChange(addFriend));
 app.post('/api/entries', saveChange(addEntry));
 app.use('/api', (req, res) => res.sendStatus(404));

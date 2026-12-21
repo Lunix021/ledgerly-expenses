@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Layers,
+  Share2,
   LayoutDashboard,
   Users,
   ArrowLeftRight,
@@ -26,6 +27,7 @@ import {
   BookOpen,
   Landmark,
 } from 'lucide-react';
+import Sharing from './Sharing';
 import ReceiptArt from './ReceiptArt';
 import Dialog from './Dialog';
 import LedgerForm from './LedgerForm';
@@ -82,21 +84,38 @@ export default function LedgerApp({ account, logout, expired }) {
   const [showFilter, setShowFilter] = useState(false);
   const [menu, setMenu] = useState(false);
   const [message, setMessage] = useState('');
+  const generation = useRef(0);
+  const version = useRef(-1);
+  const [inviteFriend, setInviteFriend] = useState('');
   async function load() {
+    const run = ++generation.current;
     setError('');
     try {
-      setLedger(await api('ledger'));
+      const next = await api('ledger?since=' + version.current, { accountId: account.id });
+      if (run === generation.current && next) {
+        version.current = next.version ?? -1;
+        setLedger(next.state || next);
+      }
     } catch (error) {
+      if (run !== generation.current) return;
       if (error.status === 401) expired();
       else setError('Your ledger could not be loaded.');
     }
   }
   useEffect(() => {
     load();
+    const tick = () => { if (!document.hidden) load(); };
+    const timer = setInterval(tick, 20000);
+    window.addEventListener('focus', tick);
+    return () => { generation.current++; clearInterval(timer); window.removeEventListener('focus', tick); };
   }, []);
   async function save(path, body) {
     try {
-      setLedger(await api(path, { body, accountId: account.id }));
+      const next = await api(path, { body, accountId: account.id });
+      generation.current++;
+      version.current = -1;
+      setLedger(next);
+      setError('');
     } catch (error) {
       if (error.status === 401) expired();
       throw error;
@@ -108,6 +127,7 @@ export default function LedgerApp({ account, logout, expired }) {
     setTimeout(() => setMessage((x) => (x === m ? '' : x)), 3000);
   }
   function nav(p) {
+    setInviteFriend('');
     setPage(p);
     setFriend(null);
     setSearch('');
@@ -267,6 +287,7 @@ export default function LedgerApp({ account, logout, expired }) {
           ['Overview', LayoutDashboard],
           ['Friends', Users],
           ['Activity', ArrowLeftRight],
+          ['Shared', Share2],
         ].map(([p, I]) => (
           <button
             className={'nav ' + (page === p ? 'selected' : '')}
@@ -336,6 +357,7 @@ export default function LedgerApp({ account, logout, expired }) {
               <p>
                 {friend
                   ? 'Your shared expenses and repayments.'
+                  : page === 'Shared' ? 'Review balances together. Statements refresh every 15 seconds.'
                   : page === 'Overview'
                     ? 'A clear picture of your shared expenses.'
                     : page === 'Friends'
@@ -343,15 +365,17 @@ export default function LedgerApp({ account, logout, expired }) {
                       : 'Every expense and repayment in your ledger.'}
               </p>
             </div>
-            <button
+            {page !== 'Shared' && <button
               className="primary"
               disabled={!ledger}
               onClick={() => (page === 'Friends' && !friend ? open('friend') : open('Expense'))}
             >
               <Plus size={17} />
               {page === 'Friends' && !friend ? 'Add friend' : 'Add expense'}
-            </button>
+            </button>}
           </div>
+          {ledger && error && <p role="alert" className="error">Refresh failed. Balances may be outdated.</p>}
+          {ledger && page === 'Shared' && <Sharing friends={friends} accountId={account.id} initialFriend={inviteFriend} expired={expired}/>}
           {!ledger ? (
             <div className="empty">
               {error ? (
@@ -460,6 +484,9 @@ export default function LedgerApp({ account, logout, expired }) {
                       <small>Owes you</small>
                       <h2>{money(balance(ledger, friend.id))}</h2>
                     </div>
+                    <button className="secondary" onClick={() => { nav('Shared'); setInviteFriend(friend.id); }}>
+                      <Share2 size={16} /> Share balance
+                    </button>
                     <button className="secondary" onClick={copy}>
                       <Copy size={16} />
                       Copy statement

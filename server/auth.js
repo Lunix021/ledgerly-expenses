@@ -72,7 +72,7 @@ export function configureAuth(app, store) {
     const token = tokenFrom(req);
     const user = token && await store.session(token);
     if (!user) return res.status(401).json({error:'Please sign in.'});
-    if (req.method!=='GET' && req.get('x-ledgerly-account') !== user._id) return res.status(409).json({error:'Your account changed. Reload this page.'});
+    if ((req.method!=='GET' || req.get('x-ledgerly-account')) && req.get('x-ledgerly-account') !== user._id) return res.status(409).json({error:'Your account changed. Reload this page.'});
     req.owner = user._id;
     req.account = {id:user._id,email:user.email};
     req.sessionToken = token;
