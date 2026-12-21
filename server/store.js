@@ -10,11 +10,26 @@ export async function openStore(dir) {
       dbName: process.env.MONGODB_DB || 'ledgerly',
       serverSelectionTimeoutMS: 3000, socketTimeoutMS: 4000, bufferCommands: false
     }).asPromise();
-    const { users, attempts, shares, groups } = models(connection);
-    await Promise.all([users.init(), attempts.init(), shares.init(), groups.init()]);
+    const { users, attempts, shares, groups, devices, signing } = models(connection);
+    await Promise.all([users.init(), attempts.init(), shares.init(), groups.init(), devices.init(), signing.init()]);
     return {
+      pushKeys: keys => signing.findOneAndUpdate({ _id: 'vapid' }, { $setOnInsert: keys },
+        { upsert: true, returnDocument: 'after' }).lean(),
+      hasDevice: session => devices.exists({ session }),
+      subscribe: doc => devices.replaceOne({ _id: doc._id }, doc, { upsert: true }),
+      unsubscribe: session => devices.deleteMany({ session }),
+      devicesFor: accounts => devices.find({ account: { $in: accounts } }).lean(),
+      inbox: account => groups.aggregate([
+        { $match: { 'members.account': account } },
+        { $project: { name: 1, alerts: { $filter: { input: '$alerts', as: 'a', cond: { $eq: ['$a.account', account] } } } } }
+      ]),
+      markRead: (account, ids) => groups.updateMany(
+        { 'members.account': account, alerts: { $elemMatch: { account, id: { $in: ids }, read: false } } },
+        { $set: { 'alerts.$[item].read': true }, $inc: { version: 1 } },
+        { arrayFilters: [{ 'item.account': account, 'item.id': { $in: ids } }] }
+      ),
       createGroup: group => groups.create(group),
-      groupsFor: account => groups.find({ 'members.account': account }).select('-invites').lean(),
+      groupsFor: account => groups.find({ 'members.account': account }).select('-invites -alerts').lean(),
       groupByCode: hash => groups.findOne({ 'invites.hash': hash }).lean(),
       groupById: id => groups.findById(id).lean(),
       async saveGroup({ _id, version, ...data }) {
@@ -67,10 +82,28 @@ export async function openStore(dir) {
     CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT UNIQUE,hash TEXT,token TEXT,expires INTEGER,state TEXT,version INTEGER DEFAULT 0);
     CREATE INDEX IF NOT EXISTS session_token ON users(token);
     CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY,id TEXT,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY,data TEXT);
+    CREATE TABLE IF NOT EXISTS push_devices (id TEXT PRIMARY KEY,session TEXT,data TEXT);
     CREATE TABLE IF NOT EXISTS ledger_groups (id TEXT PRIMARY KEY,version INTEGER,data TEXT);
     CREATE TABLE IF NOT EXISTS shares (_id TEXT PRIMARY KEY,owner TEXT,friend TEXT,guest TEXT,code TEXT,expires INTEGER,sender TEXT,recipient TEXT,review TEXT,message TEXT,snapshot TEXT);
     CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER, expires INTEGER);`);
   return {
+    pushKeys(keys) {
+      db.prepare('INSERT OR IGNORE INTO push_keys VALUES(1,?)').run(JSON.stringify(keys));
+      return JSON.parse(db.prepare('SELECT data FROM push_keys WHERE id=1').get().data);
+    },
+    hasDevice: session => db.prepare('SELECT 1 FROM push_devices WHERE session=?').get(session),
+    subscribe: d => db.prepare('INSERT OR REPLACE INTO push_devices VALUES(?,?,?)').run(d._id,d.session,JSON.stringify(d)),
+    unsubscribe: session => db.prepare('DELETE FROM push_devices WHERE session=?').run(session),
+    devicesFor: accounts => db.prepare('SELECT data FROM push_devices').all().map(r => JSON.parse(r.data)).filter(d => accounts.includes(d.account)),
+    inbox(account) { return this.groupsFor(account); },
+    markRead(account, ids) {
+      for (const g of this.groupsFor(account)) {
+        const matches = (g.alerts || []).filter(a => a.account === account && ids.includes(a.id));
+        for (const a of matches) a.read = true;
+        if (matches.length) this.saveGroup(g);
+      }
+    },
     createGroup: g => db.prepare('INSERT INTO ledger_groups VALUES(?,?,?)').run(g._id,g.version,JSON.stringify(g)),
     groupsFor: account => db.prepare("SELECT data FROM ledger_groups WHERE EXISTS (SELECT 1 FROM json_each(data,'$.members') WHERE json_extract(value,'$.account')=?)").all(account).map(row => JSON.parse(row.data)),
     groupByCode: hash => JSON.parse(db.prepare("SELECT data FROM ledger_groups WHERE EXISTS (SELECT 1 FROM json_each(data,'$.invites') WHERE json_extract(value,'$.hash')=?)").get(hash)?.data || 'null'),

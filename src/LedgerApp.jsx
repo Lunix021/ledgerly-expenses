@@ -1,3 +1,4 @@
+import Notifications from './Notifications';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Layers,
@@ -77,6 +78,7 @@ function IconBox({ category }) {
 export default function LedgerApp({ account, logout, expired }) {
   const [ledger, setLedger] = useState(null);
   const [error, setError] = useState('');
+  const [groupTarget, setGroupTarget] = useState(null);
   const [page, setPage] = useState('Overview');
   const [modal, setModal] = useState(null);
   const [friend, setFriend] = useState(null);
@@ -130,6 +132,7 @@ export default function LedgerApp({ account, logout, expired }) {
   }
   function nav(p) {
     setInviteFriend('');
+    setGroupTarget(null);
     setPage(p);
     setFriend(null);
     setSearch('');
@@ -343,6 +346,7 @@ export default function LedgerApp({ account, logout, expired }) {
             <ChevronRight size={13} />
             <b>{page}</b>
           </div>
+          <div>
           <span className="headerdate">
             <CalendarDays size={15} />
             {new Date().toLocaleDateString('en-GB', {
@@ -352,6 +356,11 @@ export default function LedgerApp({ account, logout, expired }) {
               year: 'numeric',
             })}
           </span>
+          <Notifications accountId={account.id} expired={expired} onGroup={id => {
+            nav('Groups');
+            setGroupTarget({ id, key: crypto.randomUUID() });
+          }}/>
+          </div>
         </header>
         <main>
           <div className="pagehead">
@@ -379,7 +388,7 @@ export default function LedgerApp({ account, logout, expired }) {
             </button>}
           </div>
           {ledger && error && <p role="alert" className="error">Refresh failed. Balances may be outdated.</p>}
-          {ledger && page === 'Groups' && <Groups accountId={account.id} expired={expired}/>}
+          {ledger && page === 'Groups' && <Groups key={groupTarget?.key} initialGroup={groupTarget?.id} accountId={account.id} expired={expired}/>}
           {ledger && page === 'Shared' && <Sharing friends={friends} accountId={account.id} initialFriend={inviteFriend} expired={expired}/>}
           {!ledger ? (
             <div className="empty">

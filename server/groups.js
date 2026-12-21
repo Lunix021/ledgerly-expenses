@@ -15,6 +15,31 @@ function publicGroup({ _id, name, members, entries, version }) {
   return { id: _id, name, members, entries, version };
 }
 
+// Save inbox items with the entry in the same versioned group write.
+function addAlerts(group, account, entry) {
+  const actor = group.members.find(m => m.account === account).name;
+  const recipients = (entry.recipient ? [entry.payer, entry.recipient] : Object.keys(entry.shares))
+    .filter(id => id !== account);
+  group.alerts ||= [];
+  const created = Date.now();
+  const targets = new Set(recipients);
+  const counts = new Map();
+  group.alerts = group.alerts.filter(a => {
+    if (!targets.has(a.account)) return true;
+    counts.set(a.account, (counts.get(a.account) || 0) + 1);
+    return counts.get(a.account) < 60;
+  });
+  if (entry.recipient && entry.status !== 'pending') {
+    group.alerts = group.alerts.filter(a => a.entry !== entry.id || a.type !== 'pending');
+  }
+  for (const id of recipients) {
+    group.alerts.unshift({ id: randomUUID(), account: id, actor, created, read: false,
+      entry: entry.id, type: entry.status || 'expense', title: entry.title,
+      amount: entry.recipient ? entry.total : entry.shares[id] });
+  }
+  return recipients;
+}
+
 function record(group, account, body) {
   const { id, total, date, shares, recipient } = body;
   check(typeof id === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(id), 'Invalid entry ID.');
@@ -53,7 +78,7 @@ function respond(group, account, { id, status }) {
   e.status = status;
 }
 
-export function configureGroups(app, store) {
+export function configureGroups(app, store, notify) {
   app.get('/api/groups', async (req, res) => {
     const groups = await store.groupsFor(req.owner);
     res.json(groups.map(publicGroup));
@@ -76,7 +101,7 @@ export function configureGroups(app, store) {
     const hash = joining && digest(body.code);
     for (let attempt = 0; attempt < 8; attempt++) {
       const group = joining ? await store.groupByCode(hash) : await store.groupById(body.group);
-      let code;
+      let code, recipients = [];
       if (joining) {
         check(group?.invites.some(i => i.hash === hash && i.expires > Date.now()), 'Invalid, used or expired group code.');
         check(!member(group, account), 'You are already in this group.');
@@ -91,12 +116,19 @@ export function configureGroups(app, store) {
           check(group.invites.length < 50, 'This group already has 50 active invitations.');
           code = randomBytes(18).toString('base64url');
           group.invites.push({ hash: digest(code), expires: Date.now() + 86400000 });
-        } else if (action === 'record') record(group, account, body);
-        else if (action === 'respond') respond(group, account, body);
+        } else if (action === 'record') {
+          const count = group.entries.length;
+          record(group, account, body);
+          if (group.entries.length !== count) recipients = addAlerts(group, account, group.entries[0]);
+        } else if (action === 'respond') {
+          respond(group, account, body);
+          recipients = addAlerts(group, account, group.entries.find(e => e.id === body.id));
+        }
         else check(false, 'Unknown action.', 404);
       }
       if (await store.saveGroup(group)) {
         group.version++;
+        if (recipients.length) notify(recipients).catch(() => console.warn("Push delivery unavailable"));
         return res.json({ ...publicGroup(group), code });
       }
     }

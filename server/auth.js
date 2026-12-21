@@ -81,6 +81,7 @@ export function configureAuth(app, store) {
   app.get('/api/auth/session',(req,res)=>res.json(req.account));
   app.post('/api/auth/logout',async(req,res)=>{
     await store.logout(req.sessionToken);
+    await store.unsubscribe(req.sessionToken);
     res.clearCookie(cookie,options).sendStatus(204);
   });
 }

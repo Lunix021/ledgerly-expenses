@@ -51,13 +51,25 @@ const group = new Schema({
   _id: String, name: String, version: Number,
   members: [new Schema({ account: String, name: String }, embedded)],
   invites: [new Schema({ hash: String, expires: Number }, embedded)],
+  alerts: [new Schema({
+    id: String, account: String, actor: String, type: String, title: String,
+    amount: Number, created: Number, read: Boolean, entry: String
+  }, embedded)],
   entries: [groupEntry]
 }, { versionKey: false, strict: 'throw' });
 group.index({ 'members.account': 1 });
 group.index({ 'invites.hash': 1 });
 
+const pushDevice = new Schema({
+  _id: String, account: { type: String, index: true }, session: String,
+  endpoint: String, keys: { auth: String, p256dh: String }, expires: { type: Date, expires: 0 }
+}, { versionKey: false });
+const signingKeys = new Schema({ _id: String, publicKey: String, privateKey: String }, { versionKey: false });
+
 export function models(connection) {
   return {
+    devices: connection.model('PushDevice', pushDevice, 'push_devices'),
+    signing: connection.model('PushKeys', signingKeys, 'push_keys'),
     groups: connection.model('Group', group, 'groups'),
     shares: connection.model('Share', share, 'shares'),
     users: connection.model('Account', account, 'accounts'),

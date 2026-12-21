@@ -124,7 +124,7 @@ async function testGroups(url,ownerCookie,ownerId,secondCookie,secondId) {
   const client = (cookie,account) => async (action='',body) => {
     const headers = {cookie, origin:url, 'x-ledgerly-account':account,
       'x-ledgerly-request':'1','content-type':'application/json'};
-    return fetch(url+'/api/groups'+action,{headers,method:body?'POST':'GET',body:JSON.stringify(body)});
+    return fetch(url+'/api'+(action.startsWith('/notifications') ? '' : '/groups')+action,{headers,method:body?'POST':'GET',body:JSON.stringify(body)});
   };
   const a=client(ownerCookie,ownerId), b=client(secondCookie,secondId);
   const signup=await fetch(url+'/api/auth/signup',{method:'POST',headers:{origin:url,
@@ -148,10 +148,29 @@ async function testGroups(url,ownerCookie,ownerId,secondCookie,secondId) {
   const results=await Promise.all([a('/record',bill),b('/record',ride)]);
   assert.deepEqual(results.map(r=>r.status),[200,200]);
   await a('/record',bill);
+  const inbox=async user=> (await user('/notifications')).json();
+  const key=await (await a('/notifications/key')).json();
+  assert.ok(key.publicKey);
+  assert.equal(key.privateKey,undefined);
+  assert.equal((await a('/notifications/device',{endpoint:'https://example.test/'})).status,400);
+  assert.equal((await a('/notifications/device',{endpoint:'https://fcm.googleapis.com/fcm/send/example',keys:{auth:'a'.repeat(22),p256dh:'b'.repeat(87)}})).status,204);
+  assert.equal((await (await a('/notifications/key')).json()).enabled,true);
+  assert.equal((await a('/notifications/disable',{})).status,204);
+  assert.equal((await inbox(a)).length,1);
+  assert.equal((await inbox(b)).length,1);
+  assert.equal((await inbox(c)).length,2);
+  const [charge]=await inbox(b);
+  assert.equal(charge.amount,10000);
+  assert.equal(charge.actor,'A');
+  await a('/notifications/read',{ids:[charge.id]});
+  assert.equal((await inbox(b))[0].read,false);
+  await b('/notifications/read',{ids:[charge.id]});
+  assert.equal((await inbox(b))[0].read,true);
   const read=async()=> (await (await c()).json())[0];
   const state=await read();
   assert.equal(state.entries.length,2);
   assert.equal(state.invites,undefined);
+  assert.equal(state.alerts,undefined);
   const {balances}=await import('../shared/groups.js');
   assert.equal(balances(state,ownerId)[secondId],6000);
   assert.equal(balances(state,thirdId)[secondId],-2000);
@@ -160,11 +179,16 @@ async function testGroups(url,ownerCookie,ownerId,secondCookie,secondId) {
   payment.total=4500;
   assert.equal((await b('/record',payment)).status,200);
   assert.equal(balances(await read(),ownerId)[secondId],6000);
+  assert.equal((await inbox(a)).filter(n=>n.type==='pending').length,1);
+  assert.equal((await inbox(b)).length,1);
+  assert.equal((await inbox(c)).length,2);
   const confirm={group,id:'pay',status:'confirmed'};
   assert.equal((await b('/respond',confirm)).status,403);
   assert.equal((await c('/respond',confirm)).status,403);
   assert.equal((await a('/respond',confirm)).status,200);
   assert.equal((await a('/respond',confirm)).status,409);
+  assert.equal((await inbox(b)).some(n=>n.type==='confirmed'),true);
+  assert.equal((await inbox(a)).some(n=>n.type==='pending'),false);
   assert.equal(balances(await read(),secondId)[ownerId],-1500);
   assert.equal((await b('/record',{...payment,total:1500,id:'final'})).status,200);
   assert.equal((await a('/respond',{...confirm,id:'final'})).status,200);

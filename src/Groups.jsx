@@ -10,9 +10,9 @@ import './groups.css';
 const titles = { create:'Create group', join:'Join group', invite:'Invite a member',
   expense:'Add group expense', payment:'Settle up' };
 
-export default function Groups({ accountId, expired }) {
+export default function Groups({ accountId, expired, initialGroup = '' }) {
   const [groups, setGroups] = useState(null);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initialGroup);
   const [mode, setMode] = useState('');
   const [recipient, setRecipient] = useState('');
   const [code, setCode] = useState('');
