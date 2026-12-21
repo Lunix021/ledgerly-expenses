@@ -91,7 +91,7 @@ export function configureNotifications(app, store) {
     const minute = Math.floor(Date.now() / 60000);
     if (await store.countAttempt('push-test:' + owner + ':' + minute, (minute + 1) * 60000) > 2)
       return res.status(429).json({ error: 'Wait a minute before testing again.' });
-    setTimeout(() => deliver([owner], device._id).catch(() => console.warn('Test push failed')), 15000).unref();
+    setTimeout(() => deliver([owner], device._id).catch(() => console.warn('Test push failed')), 60_000).unref();
     res.status(202).json({ scheduled: true });
   });
   return deliver;

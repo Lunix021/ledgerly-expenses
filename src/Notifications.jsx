@@ -165,8 +165,8 @@ export default function Notifications({ accountId, expired, onGroup }) {
         {!supported && <p>For alerts on iPhone or iPad, use Safari → Share → Add to Home Screen, then open Ledgerly from its icon. On Android, use Chrome.</p>}
         {supported && device && <div className="pushopt">
           <button className="secondary" disabled={busy || checking} onClick={togglePush}>{device.enabled ? 'Disable browser alerts' : 'Enable browser alerts'}</button>
-          {device.enabled && <button className="primary" disabled={busy || checking || scheduled} onClick={testPush}>Test in 15 seconds</button>}
-          {device.enabled && scheduled && <p role="status">Test scheduled. Close Ledgerly now and look for a notification in about 15 seconds.</p>}
+          {device.enabled && <button className="primary" disabled={busy || checking || scheduled} onClick={testPush}>Test in 1 minute</button>}
+          {device.enabled && scheduled && <p role="status">Test scheduled. You can close Ledgerly and lock your phone now. Look for a notification in about 1 minute.</p>}
           {installedApp && device.enabled && <small>
             {device.backupUnavailable ? 'Browser alerts are active. The app backup is unavailable.' :
               device.appEndpointId && 'Browser alerts and app backup are active. Each update is sent once.'}
