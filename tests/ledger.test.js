@@ -248,6 +248,18 @@ async function testInstalledSession(url,browserCookie,account,device) {
   const pair=browserCookie+'; '+initialCookie;
   const original=await (await call('notifications/key',pair,true)).json();
   assert.ok(original.enabled);
+  // Removing the app can lose its cookie without sending any logout request.
+  const chromeOnly = async () => (await call('notifications/key',browserCookie,false)).json();
+  assert.equal((await chromeOnly()).endpointId,original.endpointId);
+  assert.equal((await call('notifications/disable',pair,true,{})).status,204);
+  assert.equal((await chromeOnly()).enabled,false);
+  assert.equal((await call('notifications/device',pair,true,device)).status,204);
+  assert.equal((await chromeOnly()).endpointId,original.endpointId);
+  // Simulate an old app-owned endpoint, then check the upgrade in Chrome.
+  assert.equal((await call('notifications/device',initialCookie,true,device)).status,204);
+  assert.equal((await chromeOnly()).enabled,false);
+  assert.equal((await (await call('notifications/key',pair,false)).json()).endpointId,original.endpointId);
+  assert.equal((await chromeOnly()).endpointId,original.endpointId);
   const exitApp=await call('auth/logout',pair,true,{});
   assert.equal((await exitApp.json()).keepRecovery,true);
   assert.equal((await call('ledger',pair,true)).status,401);

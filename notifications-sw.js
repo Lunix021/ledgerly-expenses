@@ -5,7 +5,7 @@ async function recover(replacement) {
   const registration = self.registration;
   if (self.Notification?.permission !== 'granted') return;
   // Background work may reuse a live session but never creates an installed session.
-  for (const installed of [true, false]) {
+  for (const installed of [false, true]) {
     const account = await api('auth/session', { installed, allowSignedOut: true });
     if (!account) continue;
     const request = (path, body) => api('notifications' + path, { installed, accountId: account.id, body });

@@ -51,7 +51,6 @@ export function configureAuth(app, store) {
     const raw = randomBytes(32).toString('hex');
     const token = sessionDigest(raw, appCookie);
     await store.login(source._id, token);
-    await store.transferPush(source._id, browser, token);
     res.cookie(appCookie, raw, { ...options, maxAge: cookieLifetime })
       .json({ id: source._id, email: source.email });
   });
@@ -91,8 +90,9 @@ export function configureAuth(app, store) {
           id = user._id;
           await store.login(id,token);
         }
-        const browser = installed(req) && sessionToken(req, cookie);
-        if (browser) await store.transferPush(id, browser, token);
+        const appToken = !installed(req) && sessionToken(req, appCookie);
+        if (appToken && (await store.session(appToken))?._id === id)
+          await store.transferPush(id, appToken, token);
         res.cookie(cookieName(req),raw,{...options,maxAge:cookieLifetime}).status(action==='signup'?201:200).json({id,email});
       } finally { hashing--; }
     });
@@ -105,11 +105,20 @@ export function configureAuth(app, store) {
     req.owner = user._id;
     req.account = {id:user._id,email:user.email};
     req.sessionToken = token;
-    // Both views share a single push endpoint. Prefer the app for the same account.
+    // Uninstalling a PWA does not call logout. Keep the shared endpoint on
+    // the browser session whenever both sessions belong to this account.
     req.pushSession = token;
-    const appToken = !installed(req) && sessionToken(req, appCookie);
-    if (appToken && req.path.startsWith('/notifications/') &&
-        (await store.session(appToken))?._id === user._id) req.pushSession = appToken;
+    if (req.path.startsWith('/notifications/')) {
+      const other = sessionToken(req, installed(req) ? cookie : appCookie);
+      if (other && (await store.session(other))?._id === user._id) {
+        req.pushSession = installed(req) ? other : token;
+        // Upgrade existing app-owned registrations on the next device check.
+        if (req.path === '/notifications/key') {
+          const appToken = installed(req) ? token : other;
+          await store.transferPush(req.owner, appToken, req.pushSession);
+        }
+      }
+    }
     next();
   });
   app.get('/api/auth/session', (req, res) => {
