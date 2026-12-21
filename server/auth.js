@@ -116,12 +116,16 @@ export function configureAuth(app, store) {
     res.cookie(cookieName(req), cookieValue(req), { ...options, maxAge: cookieLifetime }).json(req.account);
   });
   app.post('/api/auth/logout',async(req,res)=>{
+    const other = sessionToken(req, installed(req) ? cookie : appCookie);
+    const remaining = other && await store.session(other);
+    if (remaining?._id === req.owner) {
+      await store.transferPush(req.owner, req.sessionToken, other);
+    }
     await store.logout(req.sessionToken);
     await store.unsubscribe(req.sessionToken);
     if (installed(req)) res.cookie(appCookie, 'signed-out', { ...options, maxAge: cookieLifetime });
     else res.clearCookie(cookie, options);
-    const other = sessionToken(req, installed(req) ? cookie : appCookie);
-    if (other && await store.pushDevice(other)) return res.json({ keepRecovery: true });
+    if (remaining && await store.pushDevice(other)) return res.json({ keepRecovery: true });
     res.sendStatus(204);
   });
 }

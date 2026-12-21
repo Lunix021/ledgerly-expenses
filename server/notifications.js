@@ -65,17 +65,17 @@ export function configureNotifications(app, store) {
     const minute = Math.floor(Date.now() / 60000);
     if (await store.countAttempt('push-test:' + owner + ':' + minute, (minute + 1) * 60000) > 2)
       return res.status(429).json({ error: 'Wait a minute before testing again.' });
-    setTimeout(() => deliver([owner], sessionToken).catch(() => console.warn('Test push failed')), 15000).unref();
+    setTimeout(() => deliver([owner], device._id).catch(() => console.warn('Test push failed')), 15000).unref();
     res.status(202).json({ scheduled: true });
   });
   return deliver;
-  async function deliver(accounts, testSession) {
+  async function deliver(accounts, testDevice) {
     const devices = await store.devicesFor(accounts);
     if (!devices.length) return;
     const { publicKey, privateKey } = await keys();
     const vapidDetails = { publicKey, privateKey, subject: process.env.APP_ORIGIN || 'https://ledgerly-roan-chi.vercel.app' };
     for (const device of devices) {
-      if (testSession && testSession !== device.session) continue;
+      if (testDevice && testDevice !== device._id) continue;
       const user = await store.session(device.session);
       if (user?._id !== device.account) {
         await store.unsubscribe(device.session);
@@ -83,7 +83,7 @@ export function configureNotifications(app, store) {
       }
       try {
         await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys },
-          testSession ? 'Test' : 'Group activity', { vapidDetails, TTL: testSession ? 120 : 3600, timeout: 8000 });
+          testDevice ? 'Test' : 'Group activity', { vapidDetails, TTL: testDevice ? 120 : 3600, timeout: 8000 });
       } catch (e) {
         // Keep the opt-in so a rejected endpoint can be renewed on the next visit.
         if ([404, 410].includes(e.statusCode)) await store.invalidate(device);

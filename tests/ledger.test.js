@@ -242,6 +242,22 @@ async function testInstalledSession(url,browserCookie,account,device) {
   assert.equal((await call('notifications/device',browserCookie,false,device)).status,204);
   assert.equal((await call('auth/installed',browserCookie,false,{})).status,400);
   assert.equal((await call('auth/session',browserCookie,true)).status,401);
+  // Sign out of the installed app first. Only the browser retains this endpoint.
+  const first=await call('auth/installed',browserCookie,true,{});
+  const initialCookie=first.headers.get('set-cookie').split(';')[0];
+  const pair=browserCookie+'; '+initialCookie;
+  const original=await (await call('notifications/key',pair,true)).json();
+  assert.ok(original.enabled);
+  const exitApp=await call('auth/logout',pair,true,{});
+  assert.equal((await exitApp.json()).keepRecovery,true);
+  assert.equal((await call('ledger',pair,true)).status,401);
+  assert.equal((await call('ledger',browserCookie,false)).status,200);
+  const browserKey=await (await call('notifications/key',browserCookie,false)).json();
+  assert.equal(browserKey.endpointId,original.endpointId);
+  const marker=exitApp.headers.get('set-cookie').split(';')[0];
+  assert.equal((await call('auth/installed',browserCookie+'; '+marker,true,{})).status,401);
+
+  // On a fresh installation, exercise the opposite logout order.
   const launch=await call('auth/installed',browserCookie,true,{});
   assert.equal((await launch.json()).id,account);
   const appCookie=launch.headers.get('set-cookie').split(';')[0];
