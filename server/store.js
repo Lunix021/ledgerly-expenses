@@ -12,6 +12,16 @@ export async function openStore(dir) {
     }).asPromise();
     const { users, attempts, shares, groups, devices, signing } = models(connection);
     await Promise.all([users.init(), attempts.init(), shares.init(), groups.init(), devices.init(), signing.init()]);
+    // Upgrade only unexpired legacy sessions. Never revive an expired credential.
+    const now = Date.now();
+    await Promise.all([
+      users.updateMany({ expires: { $gt: now } }, { $unset: { expires: 1 } }),
+      users.updateMany({ 'devices.expires': { $gt: now } },
+        { $unset: { 'devices.$[active].expires': 1 } },
+        { arrayFilters: [{ 'active.expires': { $gt: now } }] }),
+      // The legacy TTL index ignores registrations without an expiry field.
+      devices.updateMany({ expires: { $gt: new Date(now) } }, { $unset: { expires: 1 } })
+    ]);
     return {
       pushKeys: keys => signing.findOneAndUpdate({ _id: 'vapid' }, { $setOnInsert: keys },
         { upsert: true, returnDocument: 'after' }).lean(),
@@ -56,10 +66,10 @@ export async function openStore(dir) {
       },
       byEmail: email => users.findOne({ email }).select('email +hash').lean(),
       session: token => users.findOne({ $or: [
-        { token, expires: { $gt: Date.now() } },
-        { devices: { $elemMatch: { token, expires: { $gt: Date.now() } } } }
+        { token, expires: null },
+        { devices: { $elemMatch: { token, expires: null } } }
       ] }).select('email').lean(),
-      login: (id, token, expires) => users.updateOne({ _id: id }, { $push: { devices: { $each: [{ token, expires }], $slice: -10 } } }),
+      login: (id, token) => users.updateOne({ _id: id }, { $push: { devices: { token } } }),
       logout: token => Promise.all([
         users.updateOne({ token }, { $unset: { token: '', expires: '' } }),
         users.updateOne({ 'devices.token': token }, { $pull: { devices: { token } } })
@@ -87,6 +97,9 @@ export async function openStore(dir) {
     CREATE TABLE IF NOT EXISTS ledger_groups (id TEXT PRIMARY KEY,version INTEGER,data TEXT);
     CREATE TABLE IF NOT EXISTS shares (_id TEXT PRIMARY KEY,owner TEXT,friend TEXT,guest TEXT,code TEXT,expires INTEGER,sender TEXT,recipient TEXT,review TEXT,message TEXT,snapshot TEXT);
     CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER, expires INTEGER);`);
+  const now = Date.now();
+  db.prepare('UPDATE users SET expires=NULL WHERE expires>?').run(now);
+  db.prepare('UPDATE devices SET expires=NULL WHERE expires>?').run(now);
   return {
     pushKeys(keys) {
       db.prepare('INSERT OR IGNORE INTO push_keys VALUES(1,?)').run(JSON.stringify(keys));
@@ -117,13 +130,10 @@ export async function openStore(dir) {
     revoke: (id,owner) => db.prepare('DELETE FROM shares WHERE _id=? AND owner=?').run(id,owner),
     review: (id,guest,d) => db.prepare('UPDATE shares SET review=?,message=?,snapshot=? WHERE _id=? AND guest=?').run(d.review,d.message,d.snapshot,id,guest).changes,
     ping: () => db.prepare('SELECT 1').get(),
-    register: u => db.prepare('INSERT OR IGNORE INTO users(id,email,hash,token,expires,state) VALUES(?,?,?,?,?,?)').run(u._id,u.email,u.hash,u.token,u.expires,JSON.stringify(empty())).changes === 1,
+    register: u => db.prepare('INSERT OR IGNORE INTO users(id,email,hash,token,expires,state) VALUES(?,?,?,?,?,?)').run(u._id,u.email,u.hash,u.token,null,JSON.stringify(empty())).changes === 1,
     byEmail: email => db.prepare('SELECT id AS _id,email,hash FROM users WHERE email=?').get(email),
-    session: token => db.prepare('SELECT id AS _id,email FROM users WHERE token=? AND expires>? UNION SELECT users.id AS _id,email FROM devices JOIN users ON users.id=devices.id WHERE devices.token=? AND devices.expires>?').get(token,Date.now(),token,Date.now()),
-    login(id,token,expires) {
-      db.prepare('INSERT INTO devices VALUES(?,?,?)').run(token,id,expires);
-      db.prepare('DELETE FROM devices WHERE token IN (SELECT token FROM devices WHERE id=? ORDER BY rowid DESC LIMIT -1 OFFSET 10)').run(id);
-    },
+    session: token => db.prepare('SELECT id AS _id,email FROM users WHERE token=? AND expires IS NULL UNION SELECT users.id AS _id,email FROM devices JOIN users ON users.id=devices.id WHERE devices.token=? AND devices.expires IS NULL').get(token,token),
+    login: (id,token) => db.prepare('INSERT INTO devices VALUES(?,?,NULL)').run(token,id),
     logout(token) {
       db.prepare('DELETE FROM devices WHERE token=?').run(token);
       db.prepare('UPDATE users SET token=NULL,expires=NULL WHERE token=?').run(token);

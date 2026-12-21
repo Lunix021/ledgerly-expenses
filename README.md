@@ -19,7 +19,7 @@ Copy `.env.example` to `.env`, set `MONGODB_URI` to your cluster connection stri
 
 Create an account on the sign-in screen. Each account starts with an empty ledger. Local development with an empty URI stores accounts and ledgers in `.data/accounts.sqlite`. Production requires MongoDB. The original single-user ledger file or MongoDB document remains separate because it has no recorded owner.
 
-Passwords use salted scrypt. Each successful login issues a new seven-day session and revokes the preceding session for that account. Logout revokes the session on the server. The email address serves as a username. Mailbox verification and password recovery are outside this version.
+Passwords use salted scrypt. Each device stays signed in until logout. The browser cookie renews for up to 400 days on session checks. Clearing site data or browser limits can require another login. Logout revokes the current session and removes its push registration. Other signed-in devices stay active. The email address serves as a username. Mailbox verification and password recovery are outside this version.
 
 ## Deploy the frontend on Vercel and the API on Render
 

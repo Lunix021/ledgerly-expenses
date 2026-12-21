@@ -43,7 +43,7 @@ export function configureNotifications(app, store) {
     await store.subscribe({
       _id: createHash('sha256').update(endpoint).digest('hex'),
       endpoint, keys: { auth: client.auth, p256dh: client.p256dh },
-      account: req.owner, session: req.sessionToken, expires: new Date(Date.now() + 7 * 86400000)
+      account: req.owner, session: req.sessionToken
     });
     res.sendStatus(204);
   });

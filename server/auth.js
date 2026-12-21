@@ -3,7 +3,8 @@ import { promisify } from 'node:util';
 
 const derive = promisify(scrypt);
 const digest = value => createHash('sha256').update(value).digest('hex');
-const lifetime = 7 * 24 * 60 * 60 * 1000;
+// Browsers cap persistent cookies. Renew on each authenticated session check.
+const cookieLifetime = 400 * 24 * 60 * 60 * 1000;
 const production = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
 const cookie = production ? '__Host-ledgerly' : 'ledgerly';
 const options = { httpOnly: true, secure: production, sameSite: 'strict', path: '/' };
@@ -11,9 +12,9 @@ const failure = (status, message) => Object.assign(new Error(message), { status,
 const key = (password, salt) => derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
 const dummySalt = randomBytes(16).toString('hex');
 const dummyHash = Buffer.alloc(64);
-function tokenFrom(req) {
+function cookieValue(req) {
   const value = (req.get('cookie') || '').split(';').map(c => c.trim()).find(c => c.startsWith(cookie+'='))?.slice(cookie.length+1);
-  return /^[a-f0-9]{64}$/.test(value || '') ? digest(value) : null;
+  return /^[a-f0-9]{64}$/.test(value || '') ? value : null;
 }
 export function configureAuth(app, store) {
   const frontend = process.env.APP_ORIGIN;
@@ -49,27 +50,27 @@ export function configureAuth(app, store) {
       try {
         const raw = randomBytes(32).toString('hex');
         const token = digest(raw);
-        const expires = Date.now()+lifetime;
         let id;
         if (action==='signup') {
           const salt = randomBytes(16).toString('hex');
           const hash = salt+':'+(await key(password,salt)).toString('hex');
           id = randomUUID();
-          if (!await store.register({_id:id,email,hash,token,expires})) throw failure(409,'Unable to create an account with those details.');
+          if (!await store.register({_id:id,email,hash,token})) throw failure(409,'Unable to create an account with those details.');
         } else {
           const user = await store.byEmail(email);
           const [salt,hash] = user?.hash.split(':') || [];
           const actual = await key(password,salt || dummySalt);
           if (!timingSafeEqual(actual,hash ? Buffer.from(hash,'hex') : dummyHash) || !user) throw failure(401,'Incorrect email or password.');
           id = user._id;
-          await store.login(id,token,expires);
+          await store.login(id,token);
         }
-        res.cookie(cookie,raw,{...options,maxAge:lifetime}).status(action==='signup'?201:200).json({id,email});
+        res.cookie(cookie,raw,{...options,maxAge:cookieLifetime}).status(action==='signup'?201:200).json({id,email});
       } finally { hashing--; }
     });
   }
   app.use('/api', async (req,res,next)=>{
-    const token = tokenFrom(req);
+    const raw = cookieValue(req);
+    const token = raw && digest(raw);
     const user = token && await store.session(token);
     if (!user) return res.status(401).json({error:'Please sign in.'});
     if ((req.method!=='GET' || req.get('x-ledgerly-account')) && req.get('x-ledgerly-account') !== user._id) return res.status(409).json({error:'Your account changed. Reload this page.'});
@@ -78,7 +79,9 @@ export function configureAuth(app, store) {
     req.sessionToken = token;
     next();
   });
-  app.get('/api/auth/session',(req,res)=>res.json(req.account));
+  app.get('/api/auth/session', (req, res) => {
+    res.cookie(cookie, cookieValue(req), { ...options, maxAge: cookieLifetime }).json(req.account);
+  });
   app.post('/api/auth/logout',async(req,res)=>{
     await store.logout(req.sessionToken);
     await store.unsubscribe(req.sessionToken);

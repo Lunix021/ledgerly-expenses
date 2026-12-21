@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -35,6 +36,7 @@ test('ledger limits deductions and payments and preserves both after restart',as
    const signup=await post('auth/signup',credentials);
    assert.equal(signup.status,201);
    assert.match(signup.headers.get('set-cookie'),/HttpOnly/);
+   assert.match(signup.headers.get('set-cookie'),/Max-Age=34560000/);
    cookie=signup.headers.get('set-cookie').split(';')[0];
    account=(await signup.json()).id;
    assert.equal((await fetch(url+'/api/friends',{method:'POST',headers:{cookie,'content-type':'application/json',origin:'https://elsewhere.example'},body:'{}'})).status,403);
@@ -52,7 +54,23 @@ test('ledger limits deductions and payments and preserves both after restart',as
    assert.equal((await post('entries',{...deduction,id:'tooMuch',total:3001,shares:{[id]:3001}})).status,400);
    payment.total=1750;payment.shares[id]=1750;
    assert.equal((await post('entries',payment)).status,201);
-   await stop();await start();
+   await stop();
+   const file=path.join(dir,'accounts.sqlite');
+   const legacy=new DatabaseSync(file);
+   assert.equal(legacy.prepare('SELECT expires FROM users').get().expires,null);
+   legacy.prepare('UPDATE users SET expires=?').run(Date.now()+600000);
+   legacy.prepare('INSERT INTO devices VALUES(?,?,?)').run('active',account,Date.now()+600000);
+   legacy.prepare('INSERT INTO devices VALUES(?,?,?)').run('expired',account,Date.now()-600000);
+   legacy.close();
+   await start();
+   const migrated=new DatabaseSync(file);
+   assert.equal(migrated.prepare('SELECT expires FROM users').get().expires,null);
+   assert.equal(migrated.prepare("SELECT expires FROM devices WHERE token='active'").get().expires,null);
+   assert.ok(migrated.prepare("SELECT expires FROM devices WHERE token='expired'").get().expires<Date.now());
+   migrated.close();
+   const refreshed=await fetch(url+'/api/auth/session',{headers:{cookie}});
+   assert.equal(refreshed.status,200);
+   assert.match(refreshed.headers.get('set-cookie'),/Max-Age=34560000/);
    const state=await (await fetch(url+'/api/ledger',{headers:{cookie}})).json();
    assert.equal(balance(state,id),1250);
    assert.equal(state.entries.find(e=>e.id==='samosa').category,'Deduction');
@@ -104,11 +122,19 @@ test('ledger limits deductions and payments and preserves both after restart',as
    assert.equal((await post('auth/login',{...credentials,password:'incorrect password'})).status,401);
    const login=await post('auth/login',credentials);
    assert.equal(login.status,200);
+   assert.match(login.headers.get('set-cookie'),/Max-Age=34560000/);
    cookie=login.headers.get('set-cookie').split(';')[0];
    assert.equal(balance(await (await fetch(url+'/api/ledger',{headers:{cookie}})).json(),id),250);
    assert.equal((await fetch(url+'/api/ledger',{headers:{cookie:ownerCookie}})).status,200);
    account=ownerId;
+   const device={endpoint:'https://fcm.googleapis.com/fcm/send/persistence',keys:{auth:'a'.repeat(22),p256dh:'b'.repeat(87)}};
+   assert.equal((await post('notifications/device',device)).status,204);
+   const stored=new DatabaseSync(file);
+   assert.equal(JSON.parse(stored.prepare('SELECT data FROM push_devices').get().data).expires,undefined);
+   assert.equal(stored.prepare('SELECT expires FROM devices ORDER BY rowid DESC LIMIT 1').get().expires,null);
    assert.equal((await post('auth/logout',{})).status,204);
+   assert.equal(stored.prepare('SELECT count(*) AS n FROM push_devices').get().n,0);
+   stored.close();
    assert.equal((await fetch(url+'/api/ledger',{headers:{cookie}})).status,401);
    assert.equal((await fetch(url+'/api/ledger',{headers:{cookie:ownerCookie}})).status,200);
    for(let attempt=0;attempt<12;attempt++){
