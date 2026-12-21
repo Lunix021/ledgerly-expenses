@@ -42,8 +42,23 @@ const share = new Schema({
   sender: String, recipient: String, review: String, message: String, snapshot: String
 }, { versionKey: false, strict: 'throw' });
 
+const groupEntry = new Schema({
+  id: String, payer: String, date: String, title: String, total: paise,
+  shares: { type: Map, of: paise }, recipient: String,
+  status: { type: String, enum: ['pending', 'confirmed', 'declined', 'cancelled'] }
+}, embedded);
+const group = new Schema({
+  _id: String, name: String, version: Number,
+  members: [new Schema({ account: String, name: String }, embedded)],
+  invites: [new Schema({ hash: String, expires: Number }, embedded)],
+  entries: [groupEntry]
+}, { versionKey: false, strict: 'throw' });
+group.index({ 'members.account': 1 });
+group.index({ 'invites.hash': 1 });
+
 export function models(connection) {
   return {
+    groups: connection.model('Group', group, 'groups'),
     shares: connection.model('Share', share, 'shares'),
     users: connection.model('Account', account, 'accounts'),
     attempts: connection.model('AuthAttempt', attempt, 'auth_attempts')

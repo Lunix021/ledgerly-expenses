@@ -10,9 +10,18 @@ export async function openStore(dir) {
       dbName: process.env.MONGODB_DB || 'ledgerly',
       serverSelectionTimeoutMS: 3000, socketTimeoutMS: 4000, bufferCommands: false
     }).asPromise();
-    const { users, attempts, shares } = models(connection);
-    await Promise.all([users.init(), attempts.init(), shares.init()]);
+    const { users, attempts, shares, groups } = models(connection);
+    await Promise.all([users.init(), attempts.init(), shares.init(), groups.init()]);
     return {
+      createGroup: group => groups.create(group),
+      groupsFor: account => groups.find({ 'members.account': account }).select('-invites').lean(),
+      groupByCode: hash => groups.findOne({ 'invites.hash': hash }).lean(),
+      groupById: id => groups.findById(id).lean(),
+      async saveGroup({ _id, version, ...data }) {
+        const result = await groups.updateOne({ _id, version },
+          { $set: data, $inc: { version: 1 } }, { runValidators: true });
+        return result.modifiedCount === 1;
+      },
       statesFor: async ids => new Map((await users.find({ _id: { $in: ids } })
         .select('state').lean()).map(user => [user._id, user.state])),
       current: (id, version) => users.exists({ _id: id, version }),
@@ -58,9 +67,15 @@ export async function openStore(dir) {
     CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT UNIQUE,hash TEXT,token TEXT,expires INTEGER,state TEXT,version INTEGER DEFAULT 0);
     CREATE INDEX IF NOT EXISTS session_token ON users(token);
     CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY,id TEXT,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS ledger_groups (id TEXT PRIMARY KEY,version INTEGER,data TEXT);
     CREATE TABLE IF NOT EXISTS shares (_id TEXT PRIMARY KEY,owner TEXT,friend TEXT,guest TEXT,code TEXT,expires INTEGER,sender TEXT,recipient TEXT,review TEXT,message TEXT,snapshot TEXT);
     CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER, expires INTEGER);`);
   return {
+    createGroup: g => db.prepare('INSERT INTO ledger_groups VALUES(?,?,?)').run(g._id,g.version,JSON.stringify(g)),
+    groupsFor: account => db.prepare("SELECT data FROM ledger_groups WHERE EXISTS (SELECT 1 FROM json_each(data,'$.members') WHERE json_extract(value,'$.account')=?)").all(account).map(row => JSON.parse(row.data)),
+    groupByCode: hash => JSON.parse(db.prepare("SELECT data FROM ledger_groups WHERE EXISTS (SELECT 1 FROM json_each(data,'$.invites') WHERE json_extract(value,'$.hash')=?)").get(hash)?.data || 'null'),
+    groupById: id => JSON.parse(db.prepare('SELECT data FROM ledger_groups WHERE id=?').get(id)?.data || 'null'),
+    saveGroup: g => db.prepare('UPDATE ledger_groups SET version=version+1,data=? WHERE id=? AND version=?').run(JSON.stringify({...g,version:g.version+1}),g._id,g.version).changes === 1,
     statesFor: ids => new Map(ids.map(id => [id, JSON.parse(db.prepare('SELECT state FROM users WHERE id=?').get(id).state)])),
     current: (id, version) => db.prepare('SELECT 1 FROM users WHERE id=? AND version=?').get(id, version),
     sharesFor: id => db.prepare('SELECT * FROM shares WHERE owner=? OR guest=?').all(id,id),

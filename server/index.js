@@ -1,3 +1,4 @@
+import { configureGroups } from './groups.js';
 import { configureSharing } from './sharing.js';
 import 'dotenv/config';
 import express from 'express';
@@ -39,6 +40,7 @@ app.get('/healthz', async (req, res) => {
 app.use('/api', express.json({ limit: '64kb' }));
 configureAuth(app, store);
 configureSharing(app, store);
+configureGroups(app, store);
 function saveChange(change) {
   return async (req, res) => {
     for (let attempt = 0; attempt < 8; attempt++) {

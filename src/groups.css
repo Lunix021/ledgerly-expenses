@@ -1,0 +1,20 @@
+.groups { margin-top: 22px; overflow-wrap: anywhere; }
+.groups h2 { font-size: 18px; margin: 24px 0 12px; }
+.groups .groupchoice { width: 100%; text-align: left; color: inherit; }
+.groups .groupchoice:hover { border-color: var(--purple); }
+.groupbanner { margin-top: 20px; padding: 24px; color: white; border-radius: 16px; background: linear-gradient(115deg,#5037b9,#7458e1); }
+.groupbanner h2 { margin: 0 0 14px; font-size: 23px; }
+.groupbanner strong { display: block; margin-top: 6px; font-size: 28px; }
+.groups .portion:first-child { border-top: 0; padding-top: 0; }
+.groups .portion:last-child { padding-bottom: 0; }
+.groups summary { cursor: pointer; }
+.groups summary small { margin-left: 16px; }
+.groups details[open] summary { margin-bottom: 12px; }
+.groups .sharecard > .shareline:first-child { margin-bottom: 0; }
+@media(max-width: 550px) {
+  .groups .sharecard { padding: 14px; }
+  .groups .shareline { gap: 10px; }
+  .groups .pair { grid-template-columns: minmax(0,1fr); }
+  .groups form input { width: 100%; min-width: 0; }
+  .groups .breakdown input { width: 100px; }
+}

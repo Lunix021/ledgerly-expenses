@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Layers,
   Share2,
+  UsersRound,
   LayoutDashboard,
   Users,
   ArrowLeftRight,
@@ -27,6 +28,7 @@ import {
   BookOpen,
   Landmark,
 } from 'lucide-react';
+import Groups from './Groups';
 import Sharing from './Sharing';
 import ReceiptArt from './ReceiptArt';
 import Dialog from './Dialog';
@@ -287,6 +289,7 @@ export default function LedgerApp({ account, logout, expired }) {
           ['Overview', LayoutDashboard],
           ['Friends', Users],
           ['Activity', ArrowLeftRight],
+          ['Groups', UsersRound],
           ['Shared', Share2],
         ].map(([p, I]) => (
           <button
@@ -357,6 +360,7 @@ export default function LedgerApp({ account, logout, expired }) {
               <p>
                 {friend
                   ? 'Your shared expenses and repayments.'
+                  : page === 'Groups' ? 'Split expenses and settle up with your group.'
                   : page === 'Shared' ? 'Review balances together. Statements refresh every 15 seconds.'
                   : page === 'Overview'
                     ? 'A clear picture of your shared expenses.'
@@ -365,7 +369,7 @@ export default function LedgerApp({ account, logout, expired }) {
                       : 'Every expense and repayment in your ledger.'}
               </p>
             </div>
-            {page !== 'Shared' && <button
+            {page !== 'Shared' && page !== 'Groups' && <button
               className="primary"
               disabled={!ledger}
               onClick={() => (page === 'Friends' && !friend ? open('friend') : open('Expense'))}
@@ -375,6 +379,7 @@ export default function LedgerApp({ account, logout, expired }) {
             </button>}
           </div>
           {ledger && error && <p role="alert" className="error">Refresh failed. Balances may be outdated.</p>}
+          {ledger && page === 'Groups' && <Groups accountId={account.id} expired={expired}/>}
           {ledger && page === 'Shared' && <Sharing friends={friends} accountId={account.id} initialFriend={inviteFriend} expired={expired}/>}
           {!ledger ? (
             <div className="empty">

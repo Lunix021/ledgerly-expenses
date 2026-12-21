@@ -73,6 +73,7 @@ test('ledger limits deductions and payments and preserves both after restart',as
    assert.equal((await post('friends',{name:'Wrong tab'})).status,409);
    account=secondAccount;
    assert.equal((await post('entries',bill)).status,400);
+   await testGroups(url,ownerCookie,ownerId,secondCookie,secondAccount);
    assert.equal((await post('sharing/join',{code,name:'Guest'})).status,204);
    assert.equal((await post('sharing/join',{code,name:'Guest'})).status,400);
    const [view]=(await sharing()).incoming;
@@ -119,3 +120,53 @@ test('ledger limits deductions and payments and preserves both after restart',as
 });
 
 
+async function testGroups(url,ownerCookie,ownerId,secondCookie,secondId) {
+  const client = (cookie,account) => async (action='',body) => {
+    const headers = {cookie, origin:url, 'x-ledgerly-account':account,
+      'x-ledgerly-request':'1','content-type':'application/json'};
+    return fetch(url+'/api/groups'+action,{headers,method:body?'POST':'GET',body:JSON.stringify(body)});
+  };
+  const a=client(ownerCookie,ownerId), b=client(secondCookie,secondId);
+  const signup=await fetch(url+'/api/auth/signup',{method:'POST',headers:{origin:url,
+    'x-ledgerly-request':'1','content-type':'application/json'},
+    body:JSON.stringify({email:'third@example.test',password:'test-only passphrase for C'})});
+  const thirdId=(await signup.json()).id;
+  const c=client(signup.headers.get('set-cookie').split(';')[0],thirdId);
+  const group=(await (await a('',{name:'Trip',display:'A'})).json()).id;
+  assert.ok(group);
+  assert.equal((await b('/invite',{group})).status,403);
+  const {code}=await (await a('/invite',{group})).json();
+  assert.equal((await b('/join',{display:'B',code})).status,200);
+  assert.equal((await c('/join',{display:'C',code})).status,400);
+  assert.deepEqual(await (await c()).json(),[]);
+  const next=await (await b('/invite',{group})).json();
+  assert.equal((await c('/join',{display:'C',code:next.code})).status,200);
+  const base={group,date:'2026-12-21',total:30000,title:'Lunch',id:'lunch'};
+  assert.equal((await c('/record',{...base,shares:{other:30000}})).status,400);
+  const bill={...base,shares:{[ownerId]:10000,[secondId]:10000,[thirdId]:10000}};
+  const ride={...base,id:'ride',title:'Taxi',total:6000,shares:{[ownerId]:4000,[thirdId]:2000}};
+  const results=await Promise.all([a('/record',bill),b('/record',ride)]);
+  assert.deepEqual(results.map(r=>r.status),[200,200]);
+  await a('/record',bill);
+  const read=async()=> (await (await c()).json())[0];
+  const state=await read();
+  assert.equal(state.entries.length,2);
+  assert.equal(state.invites,undefined);
+  const {balances}=await import('../shared/groups.js');
+  assert.equal(balances(state,ownerId)[secondId],6000);
+  assert.equal(balances(state,thirdId)[secondId],-2000);
+  const payment={...base,id:'pay',recipient:ownerId,total:6001};
+  assert.equal((await b('/record',payment)).status,400);
+  payment.total=4500;
+  assert.equal((await b('/record',payment)).status,200);
+  assert.equal(balances(await read(),ownerId)[secondId],6000);
+  const confirm={group,id:'pay',status:'confirmed'};
+  assert.equal((await b('/respond',confirm)).status,403);
+  assert.equal((await c('/respond',confirm)).status,403);
+  assert.equal((await a('/respond',confirm)).status,200);
+  assert.equal((await a('/respond',confirm)).status,409);
+  assert.equal(balances(await read(),secondId)[ownerId],-1500);
+  assert.equal((await b('/record',{...payment,total:1500,id:'final'})).status,200);
+  assert.equal((await a('/respond',{...confirm,id:'final'})).status,200);
+  assert.equal(balances(await read(),secondId)[ownerId],0);
+}
