@@ -1,3 +1,6 @@
+import { installedApp } from './api.js';
+
+export const appPushScope = '/installed-push/';
 // Match the endpoint fingerprint returned by the signed-in device API.
 async function endpointId(subscription) {
   const bytes = new TextEncoder().encode(subscription.endpoint);
@@ -38,7 +41,46 @@ export async function ensurePush(device, request) {
   const registration = await navigator.serviceWorker.ready;
   const result = await reconcilePush(registration.pushManager, device, request);
   await scheduleRecovery(registration, true);
+  if (installedApp) {
+    try {
+      const app = await navigator.serviceWorker.register('/notifications-sw.js', {
+        type: 'module', scope: appPushScope, updateViaCache: 'none'
+      });
+      // serviceWorker.ready only covers the current page, which uses the root worker.
+      if (!app.active) await waitForActivation(app.installing || app.waiting);
+      return await reconcileAppPush(app.pushManager, result, request);
+    } catch {
+      // Some browsers support only the primary registration.
+      return { ...result, backupUnavailable: true };
+    }
+  }
   return result;
+}
+
+function waitForActivation(worker) {
+  return new Promise((resolve, reject) => {
+    if (!worker) return reject(new Error('Missing push worker'));
+    const timer = setTimeout(() => finish(false), 10000);
+    function finish(active) {
+      clearTimeout(timer);
+      worker.removeEventListener('statechange', check);
+      if (active) resolve();
+      else reject(new Error('App push worker unavailable'));
+    }
+    function check() {
+      if (worker.state === 'activated') finish(true);
+      if (worker.state === 'redundant') finish(false);
+    }
+    worker.addEventListener('statechange', check);
+    check();
+  });
+}
+
+export async function reconcileAppPush(manager, device, request, replacement) {
+  const backup = await reconcilePush(manager, {
+    publicKey: device.publicKey, endpointId: device.appEndpointId, stale: device.appStale
+  }, (path, body) => request(path, { ...body, backupFor: device.endpointId }), replacement);
+  return { ...device, appEndpointId: backup.endpointId, appStale: false, backupUnavailable: false };
 }
 
 export async function reconcilePush(pushManager, device, request, replacement) {

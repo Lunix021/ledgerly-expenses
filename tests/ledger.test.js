@@ -248,6 +248,19 @@ async function testInstalledSession(url,browserCookie,account,device) {
   const pair=browserCookie+'; '+initialCookie;
   const original=await (await call('notifications/key',pair,true)).json();
   assert.ok(original.enabled);
+  const backup={...device,endpoint:'https://fcm.googleapis.com/fcm/send/secondary',backupFor:original.endpointId};
+  assert.equal((await call('notifications/device',pair,false,backup)).status,409);
+  assert.equal((await call('notifications/device',pair,true,{...device,backupFor:original.endpointId})).status,409);
+  assert.equal((await call('notifications/device',pair,true,backup)).status,204);
+  const paired=await (await call('notifications/key',pair,true)).json();
+  assert.ok(paired.appEndpointId && paired.appEndpointId!==paired.endpointId);
+  assert.equal(paired.endpointId,original.endpointId);
+  const rotated={...device,endpoint:'https://fcm.googleapis.com/fcm/send/rotated',replaces:original.endpointId};
+  assert.equal((await call('notifications/device',pair,false,rotated)).status,204);
+  const afterRotation=await (await call('notifications/key',pair,true)).json();
+  assert.equal(afterRotation.appEndpointId,paired.appEndpointId);
+  assert.equal((await call('notifications/device',pair,true,backup)).status,409);
+  assert.equal((await call('notifications/device',pair,false,device)).status,204);
   // Removing the app can lose its cookie without sending any logout request.
   const chromeOnly = async () => (await call('notifications/key',browserCookie,false)).json();
   assert.equal((await chromeOnly()).endpointId,original.endpointId);

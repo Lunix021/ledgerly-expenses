@@ -102,3 +102,24 @@ test('background handlers require permission, a session and an active opt-in', a
   await fire('pushsubscriptionchange',{ newSubscription: {endpoint, toJSON: () => ({endpoint})} });
   assert.equal(writes,1);
 });
+
+test('one push per device with failover only after a definitive rejection', async t => {
+  const { deliverOne } = await import('../server/notifications.js');
+  t.mock.method(console, 'warn', () => {});
+  const device = { endpoint: 'chrome', backup: { endpoint: 'app' } };
+  async function run(statusCode, target = device) {
+    const sent = [], invalid = [];
+    await deliverOne(target, async ({endpoint}) => {
+      sent.push(endpoint);
+      if (endpoint === 'chrome' && statusCode) throw { statusCode };
+    }, async (_, backup) => invalid.push(backup));
+    return {sent,invalid};
+  }
+  assert.deepEqual(await run(), {sent:['chrome'],invalid:[]});
+  for (const code of [404,410])
+    assert.deepEqual(await run(code), {sent:['chrome','app'],invalid:[false]});
+  for (const code of [429,500,504])
+    assert.deepEqual(await run(code), {sent:['chrome'],invalid:[]});
+  assert.deepEqual(await run(null, {...device,stale:true}), {sent:['app'],invalid:[]});
+  assert.deepEqual(await run(410, {endpoint:'chrome'}), {sent:['chrome'],invalid:[false]});
+});

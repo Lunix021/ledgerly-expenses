@@ -27,12 +27,18 @@ export async function openStore(dir) {
         { upsert: true, returnDocument: 'after' }).lean(),
       transferPush: (account, from, to) =>
         devices.updateMany({ account, session: from }, { $set: { session: to } }),
-      pushDevice: session => devices.findOne({ session }).select('_id stale').lean(),
-      invalidate: d => devices.updateOne({ _id: d._id, session: d.session }, { $set: { stale: true } }),
+      pushDevice: session => devices.findOne({ session }).select('_id stale backup').lean(),
+      setBackup: async (session, id, backup) => (await devices.updateOne(
+        { _id: id, session }, { $set: { backup } }
+      )).matchedCount,
+      invalidate: (d, backup) => devices.updateOne(
+        { _id: d._id, session: d.session, ...(backup && { 'backup.id': d.backup.id }) },
+        { $set: { [backup ? 'backup.stale' : 'stale']: true } }
+      ),
       subscribe: doc => devices.replaceOne({ _id: doc._id }, doc, { upsert: true }),
       removeOtherDevices: (session, id) => devices.deleteMany({ session, _id: { $ne: id } }),
       unsubscribe: session => devices.deleteMany({ session }),
-      devicesFor: accounts => devices.find({ account: { $in: accounts }, stale: { $ne: true } }).lean(),
+      devicesFor: accounts => devices.find({ account: { $in: accounts } }).lean(),
       inbox: account => groups.aggregate([
         { $match: { 'members.account': account } },
         { $project: { name: 1, alerts: { $filter: { input: '$alerts', as: 'a', cond: { $eq: ['$a.account', account] } } } } }
@@ -113,11 +119,16 @@ export async function openStore(dir) {
       "UPDATE push_devices SET session=?,data=json_set(data,'$.session',?) WHERE session=? AND json_extract(data,'$.account')=?"
     ).run(to,to,from,account),
     pushDevice: session => JSON.parse(db.prepare('SELECT data FROM push_devices WHERE session=?').get(session)?.data || 'null'),
-    invalidate: d => db.prepare('UPDATE push_devices SET data=? WHERE id=? AND session=?').run(JSON.stringify({...d,stale:true}),d._id,d.session),
+    setBackup: (session, id, backup) => db.prepare(
+      "UPDATE push_devices SET data=json_set(data,'$.backup',json(?)) WHERE id=? AND session=?"
+    ).run(JSON.stringify(backup),id,session).changes,
+    invalidate: (d, backup) => db.prepare(
+      "UPDATE push_devices SET data=json_set(data,?,json('true')) WHERE id=? AND session=? AND (? IS NULL OR json_extract(data,'$.backup.id')=?)"
+    ).run(backup ? '$.backup.stale' : '$.stale', d._id, d.session, backup ? d.backup.id : null, d.backup?.id || null),
     subscribe: d => db.prepare('INSERT OR REPLACE INTO push_devices VALUES(?,?,?)').run(d._id,d.session,JSON.stringify(d)),
     removeOtherDevices: (session, id) => db.prepare('DELETE FROM push_devices WHERE session=? AND id<>?').run(session,id),
     unsubscribe: session => db.prepare('DELETE FROM push_devices WHERE session=?').run(session),
-    devicesFor: accounts => db.prepare('SELECT data FROM push_devices').all().map(r => JSON.parse(r.data)).filter(d => !d.stale && accounts.includes(d.account)),
+    devicesFor: accounts => db.prepare('SELECT data FROM push_devices').all().map(r => JSON.parse(r.data)).filter(d => accounts.includes(d.account)),
     inbox(account) { return this.groupsFor(account); },
     markRead(account, ids) {
       for (const g of this.groupsFor(account)) {

@@ -11,6 +11,23 @@ function allowedEndpoint(value) {
   } catch { return false; }
 }
 
+// A successful or ambiguous send must never be retried on the other endpoint.
+export async function deliverOne(device, send, invalidate) {
+  for (const target of [device, device.backup]) {
+    if (!target || target.stale) continue;
+    try {
+      await send({ endpoint: target.endpoint, keys: target.keys });
+      return;
+    } catch (error) {
+      if (![404, 410].includes(error.statusCode)) {
+        console.warn('Browser notification delivery failed', error.statusCode);
+        return;
+      }
+      await invalidate(device, target === device.backup);
+    }
+  }
+}
+
 export function configureNotifications(app, store) {
   let signing;
   async function keys() {
@@ -34,7 +51,8 @@ export function configureNotifications(app, store) {
   app.get('/api/notifications/key', async (req, res) => {
     const device = await store.pushDevice(req.pushSession);
     res.json({ publicKey: (await keys()).publicKey, enabled: Boolean(device),
-      endpointId: device?._id, stale: Boolean(device?.stale) });
+      endpointId: device?._id, stale: Boolean(device?.stale),
+      appEndpointId: device?.backup?.id, appStale: Boolean(device?.backup?.stale) });
   });
   app.post('/api/notifications/device', async (req, res) => {
     const { endpoint, keys: client } = req.body || {};
@@ -45,9 +63,17 @@ export function configureNotifications(app, store) {
     if (req.body.replaces !== undefined && current?._id !== req.body.replaces)
       return res.status(409).json({ error: 'Notification settings changed. Reopen the inbox.' });
     const id = createHash('sha256').update(endpoint).digest('hex');
+    const subscription = { endpoint, keys: { auth: client.auth, p256dh: client.p256dh } };
+    if (req.body.backupFor !== undefined) {
+      if (req.get('x-ledgerly-client') !== 'installed' || !current ||
+          current._id !== req.body.backupFor || id === current._id ||
+          !await store.setBackup(req.pushSession, current._id, { id, ...subscription }))
+        return res.status(409).json({ error: 'Check the browser subscription before adding a backup.' });
+      return res.sendStatus(204);
+    }
     await store.subscribe({
-      _id: id,
-      endpoint, keys: { auth: client.auth, p256dh: client.p256dh },
+      _id: id, ...subscription,
+      backup: current?.backup?.id === id ? undefined : current?.backup,
       account: req.owner, session: req.pushSession
     });
     await store.removeOtherDevices(req.pushSession, id);
@@ -60,7 +86,7 @@ export function configureNotifications(app, store) {
   app.post('/api/notifications/test', async (req, res) => {
     const { owner, pushSession: sessionToken } = req;
     const device = await store.pushDevice(sessionToken);
-    if (!device || device.stale)
+    if (!device || (device.stale && (!device.backup || device.backup.stale)))
       return res.status(409).json({ error: 'Enable alerts on this device first.' });
     const minute = Math.floor(Date.now() / 60000);
     if (await store.countAttempt('push-test:' + owner + ':' + minute, (minute + 1) * 60000) > 2)
@@ -81,14 +107,9 @@ export function configureNotifications(app, store) {
         await store.unsubscribe(device.session);
         continue;
       }
-      try {
-        await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys },
-          testDevice ? 'Test' : 'Group activity', { vapidDetails, TTL: testDevice ? 120 : 3600, timeout: 8000 });
-      } catch (e) {
-        // Keep the opt-in so a rejected endpoint can be renewed on the next visit.
-        if ([404, 410].includes(e.statusCode)) await store.invalidate(device);
-        else console.warn('Browser notification delivery failed', e.statusCode);
-      }
+      await deliverOne(device, target => webpush.sendNotification(target,
+        testDevice ? 'Test' : 'Group activity', { vapidDetails, TTL: testDevice ? 120 : 3600, timeout: 8000 }),
+        store.invalidate);
     }
   };
 }

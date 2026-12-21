@@ -62,6 +62,9 @@ group.index({ 'invites.hash': 1 });
 
 const pushDevice = new Schema({
   _id: String, account: { type: String, index: true }, session: String,
+  backup: new Schema({
+    id: String, endpoint: String, keys: { auth: String, p256dh: String }, stale: Boolean
+  }, embedded),
   stale: Boolean, endpoint: String, keys: { auth: String, p256dh: String }, expires: { type: Date, expires: 0 }
 }, { versionKey: false });
 const signingKeys = new Schema({ _id: String, publicKey: String, privateKey: String }, { versionKey: false });

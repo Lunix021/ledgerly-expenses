@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, HandCoins, ReceiptText } from 'lucide-react';
 import { ensurePush, stopRecovery, withPushLock } from './push';
-import { api } from './api';
+import { api, installedApp } from './api';
 import { money } from './presentation';
 import Dialog from './Dialog';
 import './notifications.css';
@@ -167,6 +167,10 @@ export default function Notifications({ accountId, expired, onGroup }) {
           <button className="secondary" disabled={busy || checking} onClick={togglePush}>{device.enabled ? 'Disable browser alerts' : 'Enable browser alerts'}</button>
           {device.enabled && <button className="primary" disabled={busy || checking || scheduled} onClick={testPush}>Test in 15 seconds</button>}
           {device.enabled && scheduled && <p role="status">Test scheduled. Close Ledgerly now and look for a notification in about 15 seconds.</p>}
+          {installedApp && device.enabled && <small>
+            {device.backupUnavailable ? 'Browser alerts are active. The app backup is unavailable.' :
+              device.appEndpointId && 'Browser alerts and app backup are active. Each update is sent once.'}
+          </small>}
           <small>Get private alerts on this device while signed in. Amounts and names stay in Ledgerly.</small>
         </div>}
       </div>
