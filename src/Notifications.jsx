@@ -18,6 +18,7 @@ export default function Notifications({ accountId, expired, onGroup }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   const [device, setDevice] = useState(null);
+  const [scheduled, setScheduled] = useState(false);
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const unread = items.filter(item => !item.read);
@@ -51,9 +52,25 @@ export default function Notifications({ accountId, expired, onGroup }) {
     setError('');
     refresh();
     if (location.hash === '#notifications') history.replaceState(null, '', location.pathname);
-    if (supported) request('/key').then(setDevice).catch(() => setError('Browser alerts are temporarily unavailable.'));
+    setScheduled(false);
+    if (supported) request('/key').then(async current => {
+      if (current.enabled) {
+        const worker = await navigator.serviceWorker.register('/notifications-sw.js');
+        current.enabled = Notification.permission === 'granted' && Boolean(await worker.pushManager.getSubscription());
+      }
+      setDevice(current);
+    }).catch(() => setError('Browser alerts are temporarily unavailable.'));
   }, [open]);
 
+  async function testPush() {
+    setBusy(true);
+    setError('');
+    try {
+      await request('/test', {});
+      setScheduled(true);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
   async function togglePush() {
     setBusy(true);
     setError('');
@@ -115,8 +132,11 @@ export default function Notifications({ accountId, expired, onGroup }) {
             {!item.read && <i aria-label="Unread"/>}
           </button>
         ))}
+        {!supported && <p>For alerts on iPhone or iPad, use Safari → Share → Add to Home Screen, then open Ledgerly from its icon. On Android, use Chrome.</p>}
         {supported && device && <div className="pushopt">
           <button className="secondary" disabled={busy} onClick={togglePush}>{device.enabled ? 'Disable browser alerts' : 'Enable browser alerts'}</button>
+          {device.enabled && <button className="primary" disabled={busy || scheduled} onClick={testPush}>Test in 15 seconds</button>}
+          {device.enabled && scheduled && <p role="status">Test scheduled. Close Ledgerly now and look for a notification in about 15 seconds.</p>}
           <small>Get private alerts on this device while signed in. Amounts and names stay in Ledgerly.</small>
         </div>}
       </div>

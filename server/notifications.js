@@ -51,12 +51,24 @@ export function configureNotifications(app, store) {
     await store.unsubscribe(req.sessionToken);
     res.sendStatus(204);
   });
-  return async accounts => {
+  app.post('/api/notifications/test', async (req, res) => {
+    const { owner, sessionToken } = req;
+    if (!await store.hasDevice(sessionToken))
+      return res.status(409).json({ error: 'Enable alerts on this device first.' });
+    const minute = Math.floor(Date.now() / 60000);
+    if (await store.countAttempt('push-test:' + owner + ':' + minute, (minute + 1) * 60000) > 2)
+      return res.status(429).json({ error: 'Wait a minute before testing again.' });
+    setTimeout(() => deliver([owner], sessionToken).catch(() => console.warn('Test push failed')), 15000).unref();
+    res.status(202).json({ scheduled: true });
+  });
+  return deliver;
+  async function deliver(accounts, testSession) {
     const devices = await store.devicesFor(accounts);
     if (!devices.length) return;
     const { publicKey, privateKey } = await keys();
     const vapidDetails = { publicKey, privateKey, subject: process.env.APP_ORIGIN || 'https://ledgerly-roan-chi.vercel.app' };
     for (const device of devices) {
+      if (testSession && testSession !== device.session) continue;
       const user = await store.session(device.session);
       if (user?._id !== device.account) {
         await store.unsubscribe(device.session);
@@ -64,7 +76,7 @@ export function configureNotifications(app, store) {
       }
       try {
         await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys },
-          'Group activity', { vapidDetails, TTL: 3600, timeout: 8000 });
+          testSession ? 'Test' : 'Group activity', { vapidDetails, TTL: testSession ? 120 : 3600, timeout: 8000 });
       } catch (e) {
         if ([404, 410].includes(e.statusCode)) await store.unsubscribe(device.session);
         else console.warn('Browser notification delivery failed', e.statusCode);

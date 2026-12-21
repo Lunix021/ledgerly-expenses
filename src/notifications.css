@@ -10,3 +10,5 @@
 .inbox small { color: #656579; margin-top: 6px; }
 .pushopt { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px; }
 @media (max-width: 550px) { header .headerdate { display: none; } }
+
+.pushopt { display: flex; flex-wrap: wrap; gap: 8px; }
