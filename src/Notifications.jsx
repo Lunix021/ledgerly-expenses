@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, HandCoins, ReceiptText } from 'lucide-react';
+import { ensurePush } from './push';
 import { api } from './api';
 import { money } from './presentation';
 import Dialog from './Dialog';
@@ -21,8 +22,44 @@ export default function Notifications({ accountId, expired, onGroup }) {
   const [scheduled, setScheduled] = useState(false);
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
+  const syncing = useRef(false);
+  const [checking, setChecking] = useState(false);
   const unread = items.filter(item => !item.read);
   const request = (path, body) => api('notifications' + path, { accountId, body });
+  async function syncPush() {
+    if (!supported || syncing.current) return;
+    syncing.current = true;
+    setChecking(true);
+    try {
+      const current = await request('/key');
+      if (current.enabled && Notification.permission === 'granted') {
+        const repair = () => ensurePush(current, request);
+        setDevice(await (navigator.locks ? navigator.locks.request('ledgerly-push', repair) : repair()));
+      } else {
+        setDevice({ ...current, enabled: false });
+      }
+    } catch {
+      setError('Could not refresh browser alerts. Reopen the inbox to retry.');
+    } finally {
+      syncing.current = false;
+      setChecking(false);
+    }
+  }
+  useEffect(() => {
+    if (!supported) return;
+    const restore = () => {
+      if (!document.hidden && Notification.permission === 'granted') syncPush();
+    };
+    restore();
+    document.addEventListener('visibilitychange', restore);
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('online', restore);
+    return () => {
+      document.removeEventListener('visibilitychange', restore);
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('online', restore);
+    };
+  }, []);
   async function refresh() {
     const run = ++sequence.current;
     try {
@@ -53,13 +90,7 @@ export default function Notifications({ accountId, expired, onGroup }) {
     refresh();
     if (location.hash === '#notifications') history.replaceState(null, '', location.pathname);
     setScheduled(false);
-    if (supported) request('/key').then(async current => {
-      if (current.enabled) {
-        const worker = await navigator.serviceWorker.register('/notifications-sw.js');
-        current.enabled = Notification.permission === 'granted' && Boolean(await worker.pushManager.getSubscription());
-      }
-      setDevice(current);
-    }).catch(() => setError('Browser alerts are temporarily unavailable.'));
+    syncPush();
   }, [open]);
 
   async function testPush() {
@@ -72,28 +103,24 @@ export default function Notifications({ accountId, expired, onGroup }) {
     finally { setBusy(false); }
   }
   async function togglePush() {
+    if (syncing.current) return;
+    syncing.current = true;
     setBusy(true);
     setError('');
     try {
       if (device.enabled) {
         await request('/disable', {});
-        setDevice({ ...device, enabled: false });
+        setDevice({ publicKey: device.publicKey, enabled: false });
       } else {
         if (await Notification.requestPermission() !== 'granted') {
           setError('Allow notifications in your browser settings to get device alerts.');
           return;
         }
-        await navigator.serviceWorker.register('/notifications-sw.js');
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true, applicationServerKey: device.publicKey
-        });
-        await request('/device', subscription.toJSON());
-        setDevice({ ...device, enabled: true });
+        setDevice(await ensurePush(device, request));
       }
     } catch {
       setError('Could not update browser alerts. Your in-app inbox still works.');
-    } finally { setBusy(false); }
+    } finally { syncing.current = false; setBusy(false); }
   }
   async function read(list, target) {
     setBusy(true);
@@ -134,8 +161,8 @@ export default function Notifications({ accountId, expired, onGroup }) {
         ))}
         {!supported && <p>For alerts on iPhone or iPad, use Safari → Share → Add to Home Screen, then open Ledgerly from its icon. On Android, use Chrome.</p>}
         {supported && device && <div className="pushopt">
-          <button className="secondary" disabled={busy} onClick={togglePush}>{device.enabled ? 'Disable browser alerts' : 'Enable browser alerts'}</button>
-          {device.enabled && <button className="primary" disabled={busy || scheduled} onClick={testPush}>Test in 15 seconds</button>}
+          <button className="secondary" disabled={busy || checking} onClick={togglePush}>{device.enabled ? 'Disable browser alerts' : 'Enable browser alerts'}</button>
+          {device.enabled && <button className="primary" disabled={busy || checking || scheduled} onClick={testPush}>Test in 15 seconds</button>}
           {device.enabled && scheduled && <p role="status">Test scheduled. Close Ledgerly now and look for a notification in about 15 seconds.</p>}
           <small>Get private alerts on this device while signed in. Amounts and names stay in Ledgerly.</small>
         </div>}

@@ -25,10 +25,12 @@ export async function openStore(dir) {
     return {
       pushKeys: keys => signing.findOneAndUpdate({ _id: 'vapid' }, { $setOnInsert: keys },
         { upsert: true, returnDocument: 'after' }).lean(),
-      hasDevice: session => devices.exists({ session }),
+      pushDevice: session => devices.findOne({ session }).select('_id stale').lean(),
+      invalidate: d => devices.updateOne({ _id: d._id, session: d.session }, { $set: { stale: true } }),
       subscribe: doc => devices.replaceOne({ _id: doc._id }, doc, { upsert: true }),
+      removeOtherDevices: (session, id) => devices.deleteMany({ session, _id: { $ne: id } }),
       unsubscribe: session => devices.deleteMany({ session }),
-      devicesFor: accounts => devices.find({ account: { $in: accounts } }).lean(),
+      devicesFor: accounts => devices.find({ account: { $in: accounts }, stale: { $ne: true } }).lean(),
       inbox: account => groups.aggregate([
         { $match: { 'members.account': account } },
         { $project: { name: 1, alerts: { $filter: { input: '$alerts', as: 'a', cond: { $eq: ['$a.account', account] } } } } }
@@ -105,10 +107,12 @@ export async function openStore(dir) {
       db.prepare('INSERT OR IGNORE INTO push_keys VALUES(1,?)').run(JSON.stringify(keys));
       return JSON.parse(db.prepare('SELECT data FROM push_keys WHERE id=1').get().data);
     },
-    hasDevice: session => db.prepare('SELECT 1 FROM push_devices WHERE session=?').get(session),
+    pushDevice: session => JSON.parse(db.prepare('SELECT data FROM push_devices WHERE session=?').get(session)?.data || 'null'),
+    invalidate: d => db.prepare('UPDATE push_devices SET data=? WHERE id=? AND session=?').run(JSON.stringify({...d,stale:true}),d._id,d.session),
     subscribe: d => db.prepare('INSERT OR REPLACE INTO push_devices VALUES(?,?,?)').run(d._id,d.session,JSON.stringify(d)),
+    removeOtherDevices: (session, id) => db.prepare('DELETE FROM push_devices WHERE session=? AND id<>?').run(session,id),
     unsubscribe: session => db.prepare('DELETE FROM push_devices WHERE session=?').run(session),
-    devicesFor: accounts => db.prepare('SELECT data FROM push_devices').all().map(r => JSON.parse(r.data)).filter(d => accounts.includes(d.account)),
+    devicesFor: accounts => db.prepare('SELECT data FROM push_devices').all().map(r => JSON.parse(r.data)).filter(d => !d.stale && accounts.includes(d.account)),
     inbox(account) { return this.groupsFor(account); },
     markRead(account, ids) {
       for (const g of this.groupsFor(account)) {

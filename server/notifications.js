@@ -32,19 +32,25 @@ export function configureNotifications(app, store) {
     res.sendStatus(204);
   });
   app.get('/api/notifications/key', async (req, res) => {
-    res.json({ publicKey: (await keys()).publicKey, enabled: Boolean(await store.hasDevice(req.sessionToken)) });
+    const device = await store.pushDevice(req.sessionToken);
+    res.json({ publicKey: (await keys()).publicKey, enabled: Boolean(device),
+      endpointId: device?._id, stale: Boolean(device?.stale) });
   });
   app.post('/api/notifications/device', async (req, res) => {
     const { endpoint, keys: client } = req.body || {};
     if (!allowedEndpoint(endpoint) || typeof client?.auth !== 'string' || typeof client?.p256dh !== 'string'
       || !/^[\w-]{22}$/.test(client.auth) || !/^[\w-]{87}$/.test(client.p256dh))
       return res.status(400).json({ error: 'Push is unavailable for this browser.' });
-    await store.unsubscribe(req.sessionToken);
+    const current = await store.pushDevice(req.sessionToken);
+    if (req.body.replaces !== undefined && current?._id !== req.body.replaces)
+      return res.status(409).json({ error: 'Notification settings changed. Reopen the inbox.' });
+    const id = createHash('sha256').update(endpoint).digest('hex');
     await store.subscribe({
-      _id: createHash('sha256').update(endpoint).digest('hex'),
+      _id: id,
       endpoint, keys: { auth: client.auth, p256dh: client.p256dh },
       account: req.owner, session: req.sessionToken
     });
+    await store.removeOtherDevices(req.sessionToken, id);
     res.sendStatus(204);
   });
   app.post('/api/notifications/disable', async (req, res) => {
@@ -53,7 +59,8 @@ export function configureNotifications(app, store) {
   });
   app.post('/api/notifications/test', async (req, res) => {
     const { owner, sessionToken } = req;
-    if (!await store.hasDevice(sessionToken))
+    const device = await store.pushDevice(sessionToken);
+    if (!device || device.stale)
       return res.status(409).json({ error: 'Enable alerts on this device first.' });
     const minute = Math.floor(Date.now() / 60000);
     if (await store.countAttempt('push-test:' + owner + ':' + minute, (minute + 1) * 60000) > 2)
@@ -78,7 +85,8 @@ export function configureNotifications(app, store) {
         await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys },
           testSession ? 'Test' : 'Group activity', { vapidDetails, TTL: testSession ? 120 : 3600, timeout: 8000 });
       } catch (e) {
-        if ([404, 410].includes(e.statusCode)) await store.unsubscribe(device.session);
+        // Keep the opt-in so a rejected endpoint can be renewed on the next visit.
+        if ([404, 410].includes(e.statusCode)) await store.invalidate(device);
         else console.warn('Browser notification delivery failed', e.statusCode);
       }
     }
